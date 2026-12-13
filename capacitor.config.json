@@ -1,0 +1,8 @@
+{
+  "appId": "com.jarell.dojobrawler",
+  "appName": "Dojo Brawler",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}
