@@ -2,6 +2,7 @@
   "appId": "com.jarell.dojobrawler",
   "appName": "Dojo Brawler",
   "webDir": "www",
+  "backgroundColor": "#120e0c",
   "server": {
     "androidScheme": "https"
   }
