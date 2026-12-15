@@ -119,7 +119,7 @@ function opening(scene) {
 }
 
 const lessons = [
-  'Drag the left stick to move.',
+  'Drag the stick to move.',
   'Tap the blue swirl to dash.',
   'Tap the sword to strike.',
   'Walk to the red gate and tap ENTER.',
@@ -154,35 +154,129 @@ function createPresentation(scene) {
 }
 
 function createSettings(scene) {
-  const panel = scene.options = scene.add.container().setDepth(3070).setVisible(false);
-  panel.add([scene.add.rectangle(0, 0, 4000, 4000, 0x060515, .82).setInteractive(),
-    scene.add.rectangle(0, 0, 480, 350, 0x151326).setStrokeStyle(2, 0xffbc68)]);
-  frame(scene, panel, 480, 350);
-  panel.add(caption(scene, 0, -140, 'SETTINGS', 21));
-  command(scene, panel, -103, -89, 192, saveData.muted ? 'SFX OFF' : 'SFX ON', label => {
-    saveData.muted = !saveData.muted;
-    label.setText(saveData.muted ? 'SFX OFF' : 'SFX ON');
-    writeSave();
-    playCue(scene, 'spark');
+  const panel = scene.options = overlayPanel(scene,3070);
+  scene.results = overlayPanel(scene,3100);
+  scene.scrolls = overlayPanel(scene,3100);
+  const heading = caption(scene,0,-142,'SETTINGS',21);
+  panel.add(heading);
+  function preference(x,y,title,key,values,initial,format) {
+    const display = () => title + '  ' + format(saveData[key] ?? initial);
+    command(scene,panel,x,y,211,display(),label => {
+      const index = values.indexOf(saveData[key] ?? initial);
+      saveData[key] = values[(index+1) % values.length];
+      if (key === 'effects') saveData.muted = false;
+      label.setText(display());
+      writeSave();
+      layoutUI(scene);
+      playCue(scene,'spark');
+      if (key === 'haptics') buzz(24);
+    });
+  }
+  if (saveData.muted) saveData.effects = 0;
+  const percent = v => Math.round(v*100) + '%';
+  const bool = v => v ? 'ON' : 'OFF';
+  preference(-112,-98,'MUSIC','music',[0,.2,.4,.6,.8,1],.6,percent);
+  preference(112,-98,'SFX','effects',[0,.2,.4,.6,.8,1],1,percent);
+  preference(-112,-55,'SHAKE','noShake',[false,true],false,v => bool(!v));
+  preference(112,-55,'HAPTICS','haptics',[false,true],false,bool);
+  preference(-112,-12,'BUTTONS','size',[.85,1,1.15],1,percent);
+  preference(112,-12,'OPACITY','opacity',[.5,.75,1],1,percent);
+  preference(-112,31,'STICK','leftHand',[false,true],false,v => v ? 'RIGHT' : 'LEFT');
+  command(scene,panel,112,31,211,gameMode === 'hub' ? 'SAVE BACKUP' : 'MY SCROLLS',() => {
+    if (gameMode === 'hub') return backupDialog();
+    showScrolls(scene);
   });
-  command(scene, panel, 103, -89, 192, saveData.noShake ? 'SHAKE OFF' : 'SHAKE ON', label => {
-    saveData.noShake = !saveData.noShake;
-    label.setText(saveData.noShake ? 'SHAKE OFF' : 'SHAKE ON');
-    writeSave();
-  });
-  const testing = !document.querySelector('meta[name=version]');
-  panel.add(caption(scene, 0, -34, testing ? 'PLAYTEST OPTIONS' : 'PROGRESS', 12, '#c1acc9'));
-  unlockAllBtn.setVisible(testing);
-  unlockAllLbl.setVisible(testing);
-  unlockAllBtn.setPosition(0, 1).setSize(196, 32);
-  unlockAllBtn.input.hitArea.setTo(0, 0, 196, 32);
-  unlockAllLbl.setPosition(0, 1).setFontSize(12);
-  resetSaveBtn.setY(testing ? 58 : 12);
-  resetSaveLbl.setY(testing ? 58 : 12);
-  panel.add([unlockAllBtn, unlockAllLbl, resetSaveBtn, resetSaveLbl]);
-  command(scene, panel, 0, 122, 194, 'BACK', () => {
+  resetSaveBtn.setY(78);
+  resetSaveLbl.setY(78);
+  panel.add([resetSaveBtn,resetSaveLbl]);
+  command(scene,panel,0,129,194,'BACK',() => {
     resetConfirmButtonVisual();
     panel.setVisible(false);
-    reveal(scene, menuLayer);
-  }, true);
+    reveal(scene,menuLayer);
+  },true);
+}
+
+function showScrolls(scene) {
+  const panel = scene.scrolls;
+  panel.removeAll(true);
+  panel.add([scene.add.rectangle(0,0,4000,4000,0x050617,.85).setInteractive(),
+    scene.add.rectangle(0,0,520,350,0x151326).setStrokeStyle(2,0xffbc68),
+    caption(scene,0,-143,'SCROLL PAIRS',20)]);
+  frame(scene,panel,520,350);
+  bonds.forEach((bond,i) => {
+    const y = -107+i*46;
+    const active = hasBond(bond.ids[0]);
+    bond.ids.forEach((key,j) => {
+      const name = PERK_POOL.find(p => p.id === key).name;
+      panel.add(caption(scene,j ? 115 : -115,y,name + ' ×' + (activePerks[key] || 0),13,
+        activePerks[key] ? '#ffdf89' : '#aaa3ba'));
+    });
+    panel.add(caption(scene,0,y+18,bond.name + '  •  ' + bond.bonus,12,active ? '#71ecdc' : '#b8b4ca'));
+  });
+  command(scene,panel,0,132,160,'BACK',() => panel.setVisible(false));
+  reveal(scene,panel);
+}
+
+function buzz(ms) {
+  if (saveData.haptics && navigator.vibrate) navigator.vibrate(ms);
+}
+
+// Copyable, versioned save codes work offline without filesystem permissions.
+function backupDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.style.cssText = 'margin:auto;background:#151326;color:#ffe3a2;border:2px solid #eeaf64;padding:15px;width:min(460px,92vw);font:14px monospace';
+  dialog.innerHTML = '<b>DOJO SAVE</b><p style="margin:10px 0">Copy this code somewhere safe. To restore, replace it with a saved code.</p><textarea aria-label="Save code" style="width:100%;height:65px;user-select:text;-webkit-user-select:text"></textarea><p role="status" style="min-height:32px"></p><button>Copy</button> <button>Restore</button> <button>Close</button>';
+  document.body.appendChild(dialog);
+  const area = dialog.querySelector('textarea');
+  const status = dialog.querySelector('[role=status]');
+  const [copy,restore,close] = dialog.querySelectorAll('button');
+  for (const b of [copy,restore,close]) b.style.cssText = 'background:#372d45;color:white;border:1px solid #eeaf64;padding:9px';
+  area.value = 'DB1-' + btoa(JSON.stringify(saveData));
+  copy.onclick = async () => {
+    area.select();
+    try {
+      await navigator.clipboard.writeText(area.value);
+      status.textContent = 'Copied. Paste into a private note.';
+    } catch { status.textContent = 'Use the system Copy option on the selected code.'; }
+  };
+  let armed;
+  area.oninput = () => { armed = null; restore.textContent = 'Restore'; };
+  restore.onclick = () => {
+    try {
+      const code = area.value.trim();
+      if (!code.startsWith('DB1-') || code.length > 8192) throw Error();
+      const raw = JSON.parse(atob(code.slice(4)));
+      const clean = getDefaultSave();
+      for (const key of ['level','xp','yen','highWave','rebirths']) {
+        if (!Number.isSafeInteger(raw[key]) || raw[key] < clean[key]) throw Error();
+        clean[key] = raw[key];
+      }
+      if (clean.level > 300 || clean.rebirths > MAX_REBIRTHS || clean.xp >= xpForNextLevel(clean.level)) throw Error();
+      for (const {id,max} of UPGRADES) {
+        const n = raw.upgrades[id] ?? 0;
+        if (!Number.isInteger(n) || n < 0 || n > max) throw Error();
+        clean.upgrades[id] = n;
+      }
+      if (!Object.keys(WEAPONS).includes(raw.weapon) || !Object.keys(SKINS).includes(raw.skin)) throw Error();
+      clean.weapon = raw.weapon;
+      clean.unlockedSkins = Object.keys(SKINS).filter(k => k === 'cobalt' || raw.unlockedSkins.includes(k));
+      clean.skin = clean.unlockedSkins.includes(raw.skin) ? raw.skin : 'cobalt';
+      if (armed !== code) {
+        armed = code;
+        status.textContent = 'Replace progress with level ' + clean.level + ', ¥' + clean.yen + '?';
+        restore.textContent = 'Confirm';
+        return;
+      }
+      const next = {...saveData,...clean};
+      localStorage.setItem(SAVE_KEY,JSON.stringify(next));
+      saveData = next;
+      dialog.close();
+      nextSceneMode = 'hub';
+      game.scene.scenes[0].scene.restart();
+    } catch { status.textContent = 'Restore failed. Check the save code and storage.'; }
+  };
+  close.onclick = () => dialog.close();
+  dialog.onclose = () => dialog.remove();
+  dialog.showModal();
+  close.focus();
 }

@@ -14,6 +14,7 @@ function edit(file, pattern, replacement) {
   if (!source.match(pattern)) throw new Error('Unexpected template in ' + file);
   fs.writeFileSync(file, source.replace(pattern, replacement));
 }
+edit(src + 'AndroidManifest.xml', /<application/, '<uses-permission android:name="android.permission.VIBRATE" />\n    <application');
 edit(src + 'AndroidManifest.xml', /@mipmap\/ic_launcher(_round)?/g, '@drawable/dojo');
 edit(src + 'AndroidManifest.xml', 'android:name=".MainActivity"', '$& android:screenOrientation="sensorLandscape"');
 edit(root + 'build.gradle', /versionCode 1\s+versionName "1.0"/, [

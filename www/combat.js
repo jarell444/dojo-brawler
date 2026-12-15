@@ -92,12 +92,13 @@ const sounds = {
 function playCue(scene, cue) {
   const audio = scene.sound;
   const ctx = audio.context;
-  if (saveData.muted || !ctx || ctx.state !== 'running' || audio.mute) return;
+  if (saveData.effects === 0 || saveData.muted || !ctx || ctx.state !== 'running' || audio.mute) return;
   const t = ctx.currentTime;
   scene.lastCue ??= {};
   if (t - scene.lastCue[cue] < .045) return;
   scene.lastCue[cue] = t;
   const [from, to, length, volume, type] = sounds[cue];
+  const level = volume * (saveData.effects ?? 1);
   const gain = ctx.createGain();
   let source, pitch;
   if (type === 'noise') {
@@ -121,7 +122,7 @@ function playCue(scene, cue) {
   pitch.setValueAtTime(from * (.94 + Math.random() * .12), t);
   pitch.exponentialRampToValueAtTime(to, t + length);
   gain.gain.setValueAtTime(0, t);
-  gain.gain.linearRampToValueAtTime(volume, t + .005);
+  gain.gain.linearRampToValueAtTime(level, t + .005);
   gain.gain.exponentialRampToValueAtTime(.0001, t + length);
   gain.connect(audio.destination);
   source.start(t);

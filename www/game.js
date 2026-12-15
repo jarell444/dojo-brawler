@@ -18,6 +18,7 @@ const config = {
 const game = new Phaser.Game(config);
 
 function preload() {
+  this.load.image('ren', 'assets/ren.png');
   this.load.image('title', 'assets/title.png');
   this.load.image('eclipse', 'assets/eclipse.png');
   this.load.image('quarters', 'assets/quarters.png');
@@ -180,6 +181,7 @@ let currentBoundsRY = 210;
 
 function create() {
   this.freeze = 0;
+  this.onResume = null;
   gameMode = nextSceneMode;
   joyPointerId = null;
   joyVector = { x: 0, y: 0 };
@@ -254,6 +256,7 @@ function create() {
   createAboutOverlay(this);
   createHubModalOverlay(this);
   createPresentation(this);
+  setupRun(this);
   layoutUI(this);
 
   if (gameMode === 'hub') {
@@ -382,7 +385,7 @@ function createTouchControls(scene) {
 
   scene.input.on('pointerdown', (p) => {
     if (isGameOver || isPaused) return;
-    if (p.x < scene.scale.width * 0.5 && joyPointerId === null) {
+    if ((saveData.leftHand ? p.x > scene.scale.width / 2 : p.x < scene.scale.width / 2) && joyPointerId === null) {
       joyPointerId = p.id;
       updateJoystick(p.x, p.y);
     }
@@ -497,14 +500,15 @@ function updateJoystick(px, py) {
   const dx = px - joyOrigin.x;
   const dy = py - joyOrigin.y;
   const dist = Math.hypot(dx, dy);
-  const clamped = Math.min(dist, JOY_RADIUS);
+  const radius = JOY_RADIUS * joyBase.scaleX;
+  const clamped = Math.min(dist, radius);
   const angle = Math.atan2(dy, dx);
 
   joyThumb.setPosition(joyOrigin.x + Math.cos(angle) * clamped, joyOrigin.y + Math.sin(angle) * clamped);
 
   if (dist > 8) {
-    joyVector.x = Math.cos(angle) * (clamped / JOY_RADIUS);
-    joyVector.y = Math.sin(angle) * (clamped / JOY_RADIUS);
+    joyVector.x = Math.cos(angle) * (clamped / radius);
+    joyVector.y = Math.sin(angle) * (clamped / radius);
   } else {
     joyVector = { x: 0, y: 0 };
   }
@@ -527,13 +531,14 @@ function createHUD(scene) {
   });
   const bar = (x, y, w, h, color) => scene.add.rectangle(x, y, w, h, color).setOrigin(0);
   hpBg = bar(37, 9, 150, 10, 0x4e2633);
+  scene.damageTrail = bar(37, 9, 150, 10, 0xffcb8a);
   hpBarFill = bar(37, 9, 150, 10, 0xe45142);
   kiBg = bar(37, 24, 150, 6, 0x283452);
   kiBarFill = bar(37, 24, 0, 6, 0x58dbe9);
   lvText = label(11, '').setPosition(11, 35);
   waveText = label(15, 'WAVE 1').setOrigin(.5).setPosition(80, 16);
   scoreText = label(14, 'KILLS: 0').setOrigin(.5).setPosition(51, 16);
-  scene.vitals = scene.add.container(0, 0, [plate(200, 56), hpBg, hpBarFill, kiBg, kiBarFill,
+  scene.vitals = scene.add.container(0, 0, [plate(200, 56), hpBg, scene.damageTrail, hpBarFill, kiBg, kiBarFill,
     bar(37, 9, 150, 2, 0xffe7aa).setAlpha(.35), label(11, 'HP').setPosition(12, 8),
     label(11, 'KI').setPosition(12, 21), lvText]);
   scene.heading = scene.add.container(0, 0, [plate(160, 32), waveText]);
@@ -573,9 +578,9 @@ function updateKiBar() {
 
   if (ultBtn.isSprite) {
     if (ready) {
-      ultBtn.clearTint().setAlpha(1);
+      ultBtn.clearTint().setAlpha(saveData.opacity ?? 1);
     } else {
-      ultBtn.setTint(0x555555).setAlpha(0.52);
+      ultBtn.setTint(0x555555).setAlpha(.52 * (saveData.opacity ?? 1));
     }
   } else {
     if (ready) {
@@ -878,7 +883,7 @@ function openPerkChoice(scene) {
 // --- PAUSE, REST & GAME OVER MENU ---
 let menuBg, menuPanel, menuTitle, menuStats, weaponBtns = [];
 let resumeBtn, resumeLbl, hubBtn, hubLbl, resetSaveBtn, resetSaveLbl;
-let aboutBtn, aboutLbl, unlockAllBtn, unlockAllLbl, rebirthBtn, rebirthLbl;
+let aboutBtn, aboutLbl, rebirthBtn, rebirthLbl;
 let currentMenuMode = 'pause';
 let confirmResetArmed = false;
 
@@ -889,17 +894,6 @@ function createMenuOverlay(scene) {
   menuPanel = scene.add.rectangle(0, 0, 548, 355, 0x151326, 0.98).setStrokeStyle(3, 0xd97706);
   menuTitle = scene.add.text(0, -152, 'PAUSED', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#fde047' }).setOrigin(0.5);
   menuStats = scene.add.text(0, -122, '', { fontFamily: 'monospace', fontSize: '12px', color: '#e2e8f0' }).setOrigin(0.5);
-
-  unlockAllBtn = scene.add.rectangle(-212, -152, 98, 24, 0x1e3a8a).setStrokeStyle(1, 0x60a5fa).setInteractive();
-  unlockAllLbl = scene.add.text(-212, -152, 'UNLOCK ALL', { fontFamily: 'monospace', fontSize: '10px', fontStyle: 'bold', color: '#bfdbfe' }).setOrigin(0.5);
-  unlockAllBtn.on('pointerdown', () => {
-    saveData.unlockAll = !saveData.unlockAll;
-    if (saveData.unlockAll && saveData.yen < 500) saveData.yen += 500;
-    writeSave();
-    updateLevelHUD();
-    refreshWeaponButtons();
-    refreshDevUnlockButton();
-  });
 
   aboutBtn = scene.add.rectangle(108, 134, 200, 36, 0x212038).setStrokeStyle(2, 0xa77851).setInteractive();
   aboutLbl = scene.add.text(108, 134, 'ABOUT', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffdc9a' }).setOrigin(0.5);
@@ -962,15 +956,13 @@ function createMenuOverlay(scene) {
   resetSaveBtn = scene.add.rectangle(0, 134, 415, 32, 0x450a0a).setStrokeStyle(2, 0xef4444).setInteractive();
   resetSaveLbl = scene.add.text(0, 134, 'RESET ALL PROGRESS', { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#fca5a5' }).setOrigin(0.5);
 
-  resumeBtn.on('pointerdown', () => {
-    if (currentMenuMode === 'gameover') {
-      nextSceneMode = 'arena';
-      scene.scene.restart();
-    } else {
-      closeMenu(scene);
-    }
-  });
+  resumeBtn.on('pointerdown', () => closeMenu(scene));
   hubBtn.on('pointerdown', () => {
+    if (gameMode === 'arena' && !isGameOver && !scene.abandonArmed) {
+      scene.abandonArmed = true;
+      hubLbl.setText('TAP TO END RUN');
+      return;
+    }
     nextSceneMode = 'hub';
     scene.scene.restart();
   });
@@ -990,16 +982,6 @@ function createMenuOverlay(scene) {
 
   menuLayer.add([rebirthBtn, rebirthLbl, resumeBtn, resumeLbl, hubBtn, hubLbl]);
   createSettings(scene);
-}
-
-function refreshDevUnlockButton() {
-  if (saveData.unlockAll) {
-    unlockAllBtn.setFillStyle(0x15803d).setStrokeStyle(1, 0x86efac);
-    unlockAllLbl.setText('ALL UNLOCKED').setColor('#ffffff');
-  } else {
-    unlockAllBtn.setFillStyle(0x1e3a8a).setStrokeStyle(1, 0x60a5fa);
-    unlockAllLbl.setText('UNLOCK ALL').setColor('#bfdbfe');
-  }
 }
 
 function refreshRebirthButton() {
@@ -1078,6 +1060,8 @@ function refreshWeaponButtons() {
 
 function openMenu(scene, title, mode) {
   currentMenuMode = mode;
+  scene.abandonArmed = false;
+  hubLbl.setText('DOJO QUARTERS');
   isPaused = true;
   isSlashHeld = false;
   joyPointerId = null;
@@ -1085,31 +1069,20 @@ function openMenu(scene, title, mode) {
   joyThumb.setPosition(joyOrigin.x, joyOrigin.y);
 
   resetConfirmButtonVisual();
-  refreshDevUnlockButton();
+
   refreshRebirthButton();
   menuTitle.setText(title);
   menuTitle.setScale(Math.min(1, 495 / menuTitle.width));
 
   const needed = xpForNextLevel(saveData.level);
 
-  if (mode === 'gameover') {
-    menuTitle.setColor('#ef4444');
-    menuPanel.setStrokeStyle(3, 0xef4444);
-    menuStats.setText(`WAVE ${wave}   •   ${score} KILLS   •   BEST W${saveData.highWave}   •   LV ${saveData.level}`);
-    resumeBtn.setPosition(-108, 84).setSize(200, 36);
-    resumeLbl.setPosition(-108, 84).setText('TRY AGAIN');
-    hubBtn.setVisible(true);
-    hubLbl.setVisible(true);
-  } else {
-    menuTitle.setColor(mode === 'rest' ? '#ffdc81' : '#ffe5b5');
-    menuPanel.setStrokeStyle(3, 0xd97706);
-    menuStats.setText(`LV ${saveData.level} (${saveData.xp}/${needed} XP)  |  ¥${saveData.yen}  |  BEST: W${saveData.highWave}`);
-    resumeBtn.setPosition(gameMode === 'hub' ? 0 : -108, 84).setSize(gameMode === 'hub' ? 415 : 200, 36);
-    resumeLbl.setPosition(gameMode === 'hub' ? 0 : -108, 84).setText(mode === 'rest' ? 'NEXT WAVE' : 'RESUME');
-    hubBtn.setVisible(gameMode !== 'hub');
-    hubLbl.setVisible(gameMode !== 'hub');
-  }
-
+  menuTitle.setColor(mode === 'rest' ? '#ffdc81' : '#ffe5b5');
+  menuStats.setText(`LV ${saveData.level} (${saveData.xp}/${needed} XP)  |  ¥${saveData.yen}  |  BEST: W${saveData.highWave}`);
+  const hub = gameMode === 'hub';
+  resumeBtn.setPosition(hub ? 0 : -108, 84).setSize(hub ? 415 : 200, 36);
+  resumeLbl.setPosition(hub ? 0 : -108, 84).setText(mode === 'rest' ? 'NEXT WAVE' : 'RESUME');
+  hubBtn.setVisible(!hub);
+  hubLbl.setVisible(!hub);
   menuStats.setScale(Math.min(1, 495 / menuStats.width));
   resumeBtn.input.hitArea.setTo(0, 0, resumeBtn.width, resumeBtn.height);
   refreshWeaponButtons();
@@ -1120,7 +1093,10 @@ function closeMenu(scene) {
   isPaused = false;
   resetConfirmButtonVisual();
   menuLayer.setVisible(false);
-  if (currentMenuMode === 'rest') {
+  const next = scene.onResume;
+  scene.onResume = null;
+  if (next) next();
+  else if (currentMenuMode === 'rest') {
     currentMenuMode = 'pause';
     startWave(scene, wave);
   }
@@ -1132,7 +1108,7 @@ function layoutUI(scene) {
 
   scene.layoutScenery(w, h);
   scene.layoutOpening?.(w, h);
-  scene.tip.setPosition(w / 2, w < 560 ? 131 : h * .245).setScale(Math.min(w / 480, h / 360, 1.6));
+  scene.tip.setPosition(w / 2, w < 560 ? 151 : h * .245).setScale(Math.min(w / 480, h / 360, 1.6));
   const css = getComputedStyle(document.getElementById('game-container'));
   const left = parseFloat(css.getPropertyValue('--left')) || 0;
   const right = parseFloat(css.getPropertyValue('--right')) || 0;
@@ -1151,29 +1127,36 @@ function layoutUI(scene) {
   bannerText.setPosition(w / 2, h * 0.4);
   unlockToast.setPosition(w / 2, 84);
 
-  for (const overlay of [menuLayer, aboutLayer, perkLayer, hubModalLayer, scene.options]) {
+  for (const overlay of [menuLayer, aboutLayer, perkLayer, hubModalLayer, scene.options, scene.results, scene.scrolls]) {
     overlay.setPosition(left + usable / 2, h / 2).setScale(Math.min(usable / 590, h / 378));
   }
 
-  const gap = Math.min(1, usable / (w > h ? 735 : 480), h / 350);
+  const gap = Math.min(saveData.size ?? 1, usable / (w > h ? 670 : 460), h / 310);
+  const opacity = saveData.opacity ?? 1;
+  for (const item of [slashBtn,dashBtn,joyThumb,joyBase]) item.setAlpha(opacity);
+  updateKiBar();
+  const fromEdge = d => saveData.leftHand ? left + d : w - right - d;
   for (const button of [slashBtn, dashBtn, ultBtn]) {
     if (!button.isSprite) continue;
     button.designScale ??= button.baseScale;
     button.baseScale = button.designScale * gap;
     button.setScale(button.baseScale);
   }
-  joyOrigin = { x: left + Math.max(64, 78 * gap), y: h - Math.max(64, 78 * gap) };
+  const stickScale = Math.min(1.15, Math.max(.8, gap));
+  joyBase.setScale(stickScale);
+  joyThumb.setScale(.95 * stickScale);
+  joyOrigin = { x: saveData.leftHand ? w - right - Math.max(64,78 * gap) : left + Math.max(64,78 * gap), y: h - Math.max(64, 78 * gap) };
   joyBase.setPosition(joyOrigin.x, joyOrigin.y);
   joyThumb.setPosition(joyOrigin.x, joyOrigin.y);
-  slashBtn.setPosition(w - right - 70 * gap, h - 70 * gap);
+  slashBtn.setPosition(fromEdge(70 * gap), h - 70 * gap);
   slashLbl.setPosition(slashBtn.x, slashBtn.y);
   if (gameMode === "hub" && w > h && usable < 790) {
-    dashBtn.setPosition(w - right - 58 * gap, h - 168 * gap);
+    dashBtn.setPosition(fromEdge(58 * gap), h - 168 * gap);
   } else {
-    dashBtn.setPosition(w - right - 170 * gap, h - 54 * gap);
+    dashBtn.setPosition(fromEdge(170 * gap), h - 54 * gap);
   }
   dashLbl.setPosition(dashBtn.x, dashBtn.y);
-  ultBtn.setPosition(w - right - 128 * gap, h - 151 * gap);
+  ultBtn.setPosition(fromEdge(128 * gap), h - 151 * gap);
   ultLbl.setPosition(ultBtn.x, ultBtn.y);
 }
 
@@ -1186,7 +1169,7 @@ function startWave(scene, waveNum) {
   }
 
   const isBossWave = waveNum % 10 === 0;
-  scene.setEclipse(isBossWave);
+  if (!isBossWave) scene.setEclipse(false);
   waveText.setText(isBossWave ? `WAVE ${waveNum} - BOSS` : `WAVE ${waveNum}`);
   bannerText.setText(isBossWave ? `WAVE ${waveNum}\nDOJO MASTER` : `WAVE ${waveNum}`);
   scene.tweens.add({ targets: bannerText, alpha: { from: 1, to: 0 }, duration: 1200 });
@@ -1218,6 +1201,7 @@ function startWave(scene, waveNum) {
     spawnSingleEnemy(scene, waveSpawnQueue.shift(), waveNum);
   }
   spawnTimer = Math.max(450, 950 - waveNum * 35);
+  if (isBossWave) duelCurtain(scene, false, () => scene.setEclipse(true));
 }
 
 function spawnSingleEnemy(scene, type, waveNum) {
@@ -1309,6 +1293,13 @@ function damageEnemy(scene, e, baseDmg, knockback, canStagger, ignite, allowCrit
     isCrit = true;
   }
 
+  const run = scene.run;
+  run.damage += Math.min(e.hp, Math.round(finalDmg));
+  if (allowCrit) {
+    run.combo = run.ms - run.lastHit <= 1500 ? run.combo + 1 : 1;
+    run.lastHit = run.ms;
+    run.best = Math.max(run.combo,run.best);
+  }
   e.hp -= Math.round(finalDmg);
   if (e.type === 'boss') refreshMaster(scene, e);
   impact(scene, e, Math.round(finalDmg), isCrit);
@@ -1352,6 +1343,10 @@ function killEnemy(scene, e) {
   awardXP(scene, e.xpValue, e.x, e.y);
   if (e.aimLine) e.aimLine.destroy();
   playCue(scene, 'fall');
+  for (let i=0; i<6; i++) {
+    const ember = scene.add.rectangle(e.x,e.y,4,4,i % 2 ? 0xffab66 : 0xffedba);
+    fadeFx(scene,ember,350 + i*35,{ x:e.x + (i-3)*11, y:e.y - 30 - (i%3)*18, angle:120 });
+  }
   const fallen = e.gfx;
   scene.tweens.add({ targets: fallen, angle: fallen.scaleX > 0 ? -42 : 42,
     y: fallen.y + 12, alpha: 0, duration: 215, onComplete: () => fallen.destroy() });
@@ -1448,6 +1443,7 @@ function triggerUltimate(scene) {
   player.invulnTimer = 650;
   swing(player, 340);
   playCue(scene, 'ultimate');
+  buzz(45);
 
   const wKey = saveData.weapon;
   const wpn = WEAPONS[wKey];
@@ -1634,7 +1630,7 @@ function triggerSlash(scene, isAutoRepeat = false) {
     player.gfx.setPosition(player.x, player.y);
     player.marker.setPosition(player.x, player.y - 68);
     scene.freeze = isFinisher ? 52 : 32;
-    if (isFinisher) playCue(scene, 'heavy');
+    if (isFinisher) { playCue(scene, 'heavy'); buzz(14); }
     if (isFinisher && hasBond('spin')) player.dashCooldown = 0;
     addKi(scene, isFinisher ? 6 : 3);
     if (!saveData.noShake) scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
@@ -1653,6 +1649,11 @@ function clampToDiamond(entity) {
 
 function updateHPBar() {
   const ratio = Phaser.Math.Clamp(player.hp / player.maxHp, 0, 1);
+  const scene = hpBarFill.scene;
+  scene.tweens.killTweensOf(scene.damageTrail);
+  if (ratio * 150 < hpBarFill.width) {
+    scene.tweens.add({ targets:scene.damageTrail, width:150 * ratio, delay:140, duration:350 });
+  } else scene.damageTrail.width = 150 * ratio;
   hpBarFill.width = 150 * ratio;
   hpBarFill.setFillStyle(ratio > 0.4 ? 0xe45142 : 0xff3030);
 }
@@ -1664,6 +1665,7 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
   const finalDmg = Math.max(1, Math.round(rawDmg * (1 - reduction)));
 
   player.hp -= finalDmg;
+  buzz(26);
   player.recoilEnd = scene.time.now + 125;
   impact(scene, player, finalDmg, false, true);
   player.invulnTimer = 340;
@@ -1703,12 +1705,22 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
     if (lesson >= 0) setLesson(scene, -1);
     isSlashHeld = false;
     player.gfx.setAlpha(0.35);
-    scene.time.delayedCall(420, () => openMenu(scene, 'RUN ENDED', 'gameover'));
+    scene.time.delayedCall(420, () => showResults(scene));
   }
+}
+
+// A focus loss can open Pause during the short delay after a wave.
+function afterClear(scene, delay, next) {
+  scene.time.delayedCall(delay, () => {
+    if (isPaused) scene.onResume = next;
+    else next();
+  });
 }
 
 function update(time, delta) {
   if (isGameOver || isPaused) return;
+  if (gameMode === 'arena' && !waveClearPending) this.run.ms += delta;
+  updateFeedback(this, time, delta);
   if (this.freeze > 0) {
     this.freeze -= delta;
     return;
@@ -1810,6 +1822,8 @@ function update(time, delta) {
 
     if (clearedWave % 10 === 0) {
       const yenReward = (clearedWave / 10) * 50;
+      this.run.yen += yenReward;
+      this.run.bosses++;
       saveData.yen += yenReward;
       writeSave();
       updateLevelHUD();
@@ -1818,15 +1832,15 @@ function update(time, delta) {
       updateHPBar();
       pendingRestAfterPerk = true;
       pendingRestWaveNum = clearedWave;
-      this.time.delayedCall(450, () => openPerkChoice(this));
+      duelCurtain(this, true, () => openPerkChoice(this));
     } else if (clearedWave % 3 === 0) {
       player.hp = Math.min(player.maxHp, player.hp + 15);
       updateHPBar();
-      this.time.delayedCall(420, () => openPerkChoice(this));
+      afterClear(this, 420, () => openPerkChoice(this));
     } else {
       player.hp = Math.min(player.maxHp, player.hp + 10);
       updateHPBar();
-      this.time.delayedCall(400, () => startWave(this, wave));
+      afterClear(this, 400, () => startWave(this, wave));
     }
   }
 
