@@ -18,6 +18,8 @@ const config = {
 const game = new Phaser.Game(config);
 
 function preload() {
+  this.load.image('quarters', 'assets/quarters.png');
+  this.load.image('terrace', 'assets/terrace.png');
   // Fighters
   this.load.image('player', 'assets/player.png');
   this.load.image('enemy_ronin', 'assets/enemy_ronin.png');
@@ -176,6 +178,8 @@ let currentBoundsRY = 210;
 
 function create() {
   gameMode = nextSceneMode;
+  joyPointerId = null;
+  joyVector = { x: 0, y: 0 };
   isGameOver = false;
   isPaused = false;
   isSlashHeld = false;
@@ -203,17 +207,11 @@ function create() {
 
   worldLayer = this.add.container(0, 0);
 
-  if (gameMode === 'hub') {
-    currentBoundsRX = 265;
-    currentBoundsRY = 132;
-    drawBedroomFloor(this);
-    buildHubStations(this);
-  } else {
-    currentBoundsRX = 420;
-    currentBoundsRY = 210;
-    drawDojoFloor(this);
-    drawArenaProps(this);
-  }
+  const hub = gameMode === 'hub';
+  currentBoundsRX = hub ? 265 : 420;
+  currentBoundsRY = hub ? 132 : 210;
+  this.layoutScenery = createScenery(this, hub, worldLayer, currentBoundsRX, currentBoundsRY);
+  if (hub) buildHubStations(this);
 
   const maxHp = getPlayerMaxHp();
   const skin = SKINS[saveData.skin];
@@ -237,6 +235,12 @@ function create() {
   buildFighterVisuals(this, player.gfx, 'player', skin.robe, skin.accent, false);
   applyPlayerSkinVisuals();
   worldLayer.add(player.gfx);
+  if (!hub) {
+    // Keep a visible point of reference when a crowd surrounds the player.
+    player.marker = this.add.triangle(0, -68, 0, 0, 18, 0, 9, 10, 0xffdb70)
+      .setStrokeStyle(2, 0x251320);
+    worldLayer.add(player.marker);
+  }
 
   createTouchControls(this);
   createHUD(this);
@@ -258,94 +262,9 @@ function create() {
     startWave(this, wave);
   }
 
-  this.scale.on('resize', () => layoutUI(this));
-}
-
-function drawDojoFloor(scene) {
-  const g = scene.add.graphics();
-  const cols = 10, rows = 10, tileW = 84, tileH = 42;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const isoX = (c - r) * (tileW / 2);
-      const isoY = (-(rows * tileH) / 2) + (c + r) * (tileH / 2) + 21;
-      const isEdge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
-      const fill = isEdge ? 0x3f2e24 : ((r + c) % 2 === 0 ? 0x6b4c35 : 0x5e422e);
-
-      g.fillStyle(fill, 1);
-      g.lineStyle(1, 0x2b1e16, 0.85);
-      g.beginPath();
-      g.moveTo(isoX, isoY - tileH / 2);
-      g.lineTo(isoX + tileW / 2, isoY);
-      g.lineTo(isoX, isoY + tileH / 2);
-      g.lineTo(isoX - tileW / 2, isoY);
-      g.closePath();
-      g.fillPath();
-      g.strokePath();
-    }
-  }
-  worldLayer.add(g);
-}
-
-function drawArenaProps(scene) {
-  if (!hasTex(scene, 'prop_lantern')) return;
-
-  const corners = [
-    { x: 0,    y: -165 },
-    { x: 0,    y: 165 },
-    { x: -320, y: 0 },
-    { x: 320,  y: 0 }
-  ];
-
-  corners.forEach((pt, idx) => {
-    const c = scene.add.container(pt.x, pt.y).setDepth(pt.y);
-
-    const floorGlow = scene.add.ellipse(0, 8, 160, 80, 0xf97316, 0.34)
-      .setBlendMode(Phaser.BlendModes.ADD);
-    const shadow = scene.add.ellipse(0, 14, 38, 16, 0x000000, 0.5);
-    const sprite = scene.add.image(0, -14, 'prop_lantern').setScale(1.15);
-    const flameGlow = scene.add.circle(0, -18, 28, 0xfde047, 0.42)
-      .setBlendMode(Phaser.BlendModes.ADD);
-
-    scene.tweens.add({
-      targets: [floorGlow, flameGlow],
-      alpha: { from: 0.25, to: 0.52 },
-      scale: { from: 0.92, to: 1.12 },
-      duration: 850 + idx * 130,
-      yoyo: true,
-      repeat: -1,
-      ease: 'Sine.easeInOut'
-    });
-
-    c.add([floorGlow, shadow, sprite, flameGlow]);
-    worldLayer.add(c);
-  });
-}
-
-function drawBedroomFloor(scene) {
-  const g = scene.add.graphics();
-  const cols = 6, rows = 6, tileW = 88, tileH = 44;
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      const isoX = (c - r) * (tileW / 2);
-      const isoY = (-(rows * tileH) / 2) + (c + r) * (tileH / 2) + 22;
-      const isEdge = r === 0 || c === 0 || r === rows - 1 || c === cols - 1;
-      const fill = isEdge ? 0x3b2a20 : ((r + c) % 2 === 0 ? 0x6d7548 : 0x61693e);
-
-      g.fillStyle(fill, 1);
-      g.lineStyle(1, 0x261c15, 0.9);
-      g.beginPath();
-      g.moveTo(isoX, isoY - tileH / 2);
-      g.lineTo(isoX + tileW / 2, isoY);
-      g.lineTo(isoX, isoY + tileH / 2);
-      g.lineTo(isoX - tileW / 2, isoY);
-      g.closePath();
-      g.fillPath();
-      g.strokePath();
-    }
-  }
-  worldLayer.add(g);
+  const resize = () => layoutUI(this);
+  this.scale.on('resize', resize);
+  this.events.once('shutdown', () => this.scale.off('resize', resize));
 }
 
 function buildHubStations(scene) {
@@ -371,14 +290,17 @@ function buildHubStations(scene) {
       c.add([box, top]);
     }
 
-    const lbl = scene.add.text(0, -56, s.label, {
+    const [name, action] = s.label.split('\n');
+    const lbl = scene.add.text(0, 32, name, {
+      backgroundColor: '#251320', padding: { x: 6, y: 3 },
       fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#ffffff',
       stroke: '#000000', strokeThickness: 3, align: 'center'
     }).setOrigin(0.5);
+    lbl.setColor('#ffe0a0');
     c.add(lbl);
 
     worldLayer.add(c);
-    hubStations.push({ id: s.id, x: s.x, y: s.y, container: c, ring, lbl, accent: s.accent });
+    hubStations.push({ id: s.id, name, action: action.slice(1, -1).toUpperCase(), x: s.x, y: s.y, container: c, ring, lbl, accent: s.accent });
   });
 }
 
@@ -388,7 +310,7 @@ function buildFighterVisuals(scene, container, spriteKey, robeColor, accentColor
   container.add(shadow);
 
   if (hasTex(scene, spriteKey)) {
-    const sprite = scene.add.image(0, -10, spriteKey).setOrigin(0.5, 0.5).setScale(1.1);
+    const sprite = scene.add.image(0, -10, spriteKey).setOrigin(0.5, 0.5).setScale(gameMode === 'hub' ? 1.16 : 1.36);
     container.add(sprite);
     container.sprite = sprite;
     container.baseColor = robeColor;
@@ -586,22 +508,38 @@ function updateJoystick(px, py) {
 let hpBg, hpBarFill, kiBg, kiBarFill, lvText, waveText, scoreText, bannerText;
 
 function createHUD(scene) {
-  hpBg = scene.add.rectangle(0, 0, 210, 16, 0x1f2937).setOrigin(0, 0).setStrokeStyle(2, 0xffffff);
-  hpBarFill = scene.add.rectangle(0, 0, 206, 12, 0x22c55e).setOrigin(0, 0);
-
-  kiBg = scene.add.rectangle(0, 0, 170, 10, 0x1e293b).setOrigin(0, 0).setStrokeStyle(1, 0x93c5fd);
-  kiBarFill = scene.add.rectangle(0, 0, 0, 8, 0x38bdf8).setOrigin(0, 0);
-
-  lvText = scene.add.text(0, 0, '', { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#93c5fd' }).setOrigin(0, 0);
-  waveText = scene.add.text(0, 0, 'WAVE 1', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#fde047' }).setOrigin(0.5, 0);
-  scoreText = scene.add.text(0, 0, 'KILLS: 0', { fontFamily: 'monospace', fontSize: '18px', fontStyle: 'bold', color: '#e2e8f0' }).setOrigin(1, 0);
+  const plate = (width, height) => {
+    const g = scene.add.graphics();
+    g.fillStyle(0x150f1c, .94).fillRect(0, 0, width, height);
+    g.lineStyle(1, 0xb67a42).strokeRect(2, 2, width - 4, height - 4);
+    for (const x of [2, width - 6]) for (const y of [2, height - 6]) {
+      g.fillStyle(0xffd587).fillRect(x, y, 4, 4);
+    }
+    return g;
+  };
+  const label = (size, text, color = '#ffe1a1') => scene.add.text(0, 0, text, {
+    fontFamily: 'monospace', fontStyle: 'bold', fontSize: size + 'px', color
+  });
+  const bar = (x, y, w, h, color) => scene.add.rectangle(x, y, w, h, color).setOrigin(0);
+  hpBg = bar(37, 9, 150, 10, 0x4e2633);
+  hpBarFill = bar(37, 9, 150, 10, 0xe45142);
+  kiBg = bar(37, 24, 150, 6, 0x283452);
+  kiBarFill = bar(37, 24, 0, 6, 0x58dbe9);
+  lvText = label(11, '').setPosition(11, 35);
+  waveText = label(15, 'WAVE 1').setOrigin(.5).setPosition(80, 16);
+  scoreText = label(14, 'KILLS: 0').setOrigin(.5).setPosition(51, 16);
+  scene.vitals = scene.add.container(0, 0, [plate(200, 56), hpBg, hpBarFill, kiBg, kiBarFill,
+    bar(37, 9, 150, 2, 0xffe7aa).setAlpha(.35), label(11, 'HP').setPosition(12, 8),
+    label(11, 'KI').setPosition(12, 21), lvText]);
+  scene.heading = scene.add.container(0, 0, [plate(160, 32), waveText]);
+  scene.tally = scene.add.container(0, 0, [plate(102, 32), scoreText]);
 
   bannerText = scene.add.text(0, 0, '', {
     fontFamily: 'monospace', fontSize: '34px', fontStyle: 'bold', color: '#ffffff',
     stroke: '#000000', strokeThickness: 6, align: 'center'
   }).setOrigin(0.5).setDepth(2500);
 
-  uiLayer.add([hpBg, hpBarFill, kiBg, kiBarFill, lvText, waveText, scoreText]);
+  uiLayer.add([scene.vitals, scene.heading, scene.tally]);
   updateLevelHUD();
   updateKiBar();
 }
@@ -610,7 +548,8 @@ function updateLevelHUD() {
   const needed = xpForNextLevel(saveData.level);
   const wName = WEAPONS[saveData.weapon].name.toUpperCase();
   const rTag = saveData.rebirths > 0 ? ` [R${saveData.rebirths}]` : '';
-  lvText.setText(`LV ${saveData.level}${rTag} (${saveData.xp}/${needed} XP) | ${wName} | ¥${saveData.yen}`);
+  lvText.setText(`LV ${saveData.level}${rTag}  ${wName}  ${saveData.xp}/${needed} XP`);
+  lvText.setScale(Math.min(1, 178 / lvText.width));
   if (gameMode === 'hub') {
     scoreText.setText(`¥ ${saveData.yen}`);
   }
@@ -618,7 +557,7 @@ function updateLevelHUD() {
 
 function updateKiBar() {
   const ratio = Math.min(1, player.ki / player.maxKi);
-  kiBarFill.width = 168 * ratio;
+  kiBarFill.width = 150 * ratio;
   const ready = ratio >= 1;
   kiBarFill.setFillStyle(ready ? 0xfacc15 : 0x38bdf8);
 
@@ -988,7 +927,7 @@ function createMenuOverlay(scene) {
   resumeLbl = scene.add.text(-108, 84, 'RESUME', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
 
   hubBtn = scene.add.rectangle(108, 84, 200, 36, 0x475569).setStrokeStyle(2, 0xcbd5e1).setInteractive();
-  hubLbl = scene.add.text(108, 84, 'BEDROOM HUB', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
+  hubLbl = scene.add.text(108, 84, 'DOJO QUARTERS', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
 
   resetSaveBtn = scene.add.rectangle(0, 134, 415, 32, 0x450a0a).setStrokeStyle(2, 0xef4444).setInteractive();
   resetSaveLbl = scene.add.text(0, 134, 'RESET ALL PROGRESS', { fontFamily: 'monospace', fontSize: '12px', fontStyle: 'bold', color: '#fca5a5' }).setOrigin(0.5);
@@ -1157,40 +1096,43 @@ function layoutUI(scene) {
   const w = scene.scale.width;
   const h = scene.scale.height;
 
-  const zoom = gameMode === 'hub'
-    ? Math.max(0.95, Math.min(w / 580, h / 340))
-    : Math.max(0.72, Math.min(w / 820, h / 450));
-  worldLayer.setScale(zoom);
-  worldLayer.setPosition(w / 2, h / 2);
-
-  hpBg.setPosition(26, 18);
-  hpBarFill.setPosition(28, 20);
-  kiBg.setPosition(26, 39);
-  kiBarFill.setPosition(27, 40);
-  lvText.setPosition(26, 54);
-
-  waveText.setPosition(w / 2, 18);
-  scoreText.setPosition(w - 80, 20);
-  pauseBtn.setPosition(w - 42, 30);
-  pauseLbl.setPosition(w - 42, 30);
+  scene.layoutScenery(w, h);
+  const zoom = Math.min((w - 40) / (2 * currentBoundsRX), h * .315 / currentBoundsRY);
+  worldLayer.setScale(zoom).setPosition(w / 2, h * (h > w ? .54 : .64));
+  const compact = w < 560;
+  const scale = Math.min(1.25, compact ? (w - 80) / 302 : w / 610, h / 340);
+  scene.vitals.setScale(scale).setPosition(9, 9);
+  scene.heading.setScale(scale).setPosition(w / 2 - 80 * scale, compact ? 16 + 56 * scale : 9);
+  scene.tally.setScale(scale).setPosition(w - 58 - 102 * scale, 9);
+  pauseBtn.setPosition(w - 29, 9 + 16 * scale);
+  pauseLbl.setPosition(pauseBtn.x, pauseBtn.y);
   bannerText.setPosition(w / 2, h * 0.4);
   unlockToast.setPosition(w / 2, 84);
 
-  menuLayer.setPosition(w / 2, h / 2);
-  aboutLayer.setPosition(w / 2, h / 2);
-  perkLayer.setPosition(w / 2, h / 2);
-  hubModalLayer.setPosition(w / 2, h / 2);
+  for (const overlay of [menuLayer, aboutLayer, perkLayer, hubModalLayer]) {
+    overlay.setPosition(w / 2, h / 2).setScale(Math.min(1, w / 590, h / 370));
+  }
 
-  joyOrigin = { x: 115, y: h - 105 };
+  const gap = Math.min(1, w / (w > h ? 735 : 480), h / 350);
+  for (const button of [slashBtn, dashBtn, ultBtn]) {
+    if (!button.isSprite) continue;
+    button.designScale ??= button.baseScale;
+    button.baseScale = button.designScale * gap;
+    button.setScale(button.baseScale);
+  }
+  joyOrigin = { x: Math.max(64, 78 * gap), y: h - Math.max(64, 78 * gap) };
   joyBase.setPosition(joyOrigin.x, joyOrigin.y);
   joyThumb.setPosition(joyOrigin.x, joyOrigin.y);
-
-  slashBtn.setPosition(w - 105, h - 100);
-  slashLbl.setPosition(w - 105, h - 100);
-  dashBtn.setPosition(w - 215, h - 72);
-  dashLbl.setPosition(w - 215, h - 72);
-  ultBtn.setPosition(w - 185, h - 165);
-  ultLbl.setPosition(w - 185, h - 165);
+  slashBtn.setPosition(w - 70 * gap, h - 70 * gap);
+  slashLbl.setPosition(slashBtn.x, slashBtn.y);
+  if (gameMode === "hub" && w > h && w < 790) {
+    dashBtn.setPosition(w - 58 * gap, h - 168 * gap);
+  } else {
+    dashBtn.setPosition(w - 170 * gap, h - 54 * gap);
+  }
+  dashLbl.setPosition(dashBtn.x, dashBtn.y);
+  ultBtn.setPosition(w - 128 * gap, h - 151 * gap);
+  ultLbl.setPosition(ultBtn.x, ultBtn.y);
 }
 
 // --- WAVE BUILDER ---
@@ -1283,6 +1225,8 @@ function spawnSingleEnemy(scene, type, waveNum) {
   else if (isShinobi || isArcher) e.gfx.setScale(0.95);
 
   worldLayer.add(e.gfx);
+  worldLayer.bringToTop(player.gfx);
+  worldLayer.bringToTop(player.marker);
   enemies.push(e);
 }
 
@@ -1646,8 +1590,8 @@ function clampToDiamond(entity) {
 
 function updateHPBar() {
   const ratio = Math.max(0, player.hp / player.maxHp);
-  hpBarFill.width = 206 * ratio;
-  hpBarFill.setFillStyle(ratio > 0.4 ? 0x22c55e : 0xef4444);
+  hpBarFill.width = 150 * ratio;
+  hpBarFill.setFillStyle(ratio > 0.4 ? 0xe45142 : 0xff3030);
 }
 
 function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
@@ -1732,10 +1676,6 @@ function update(time, delta) {
   player.gfx.setPosition(player.x, player.y);
   player.gfx.setDepth(player.y);
 
-  const w = this.scale.width;
-  const h = this.scale.height;
-  worldLayer.setPosition(w / 2 - player.x * 0.25, h / 2 - player.y * 0.25);
-
   // --- HUB MODE PROXIMITY CHECK ---
   if (gameMode === 'hub') {
     nearestStation = null;
@@ -1746,6 +1686,10 @@ function update(time, delta) {
       if (isNear) {
         bestD = d;
         nearestStation = s;
+      }
+      if (s.highlighted !== isNear) {
+        s.highlighted = isNear;
+        s.lbl.setText(isNear ? s.action : s.name).setColor(isNear ? '#ffffff' : '#ffe0a0');
       }
       s.ring.setFillStyle(s.accent, isNear ? 0.35 : 0.12);
       s.ring.setStrokeStyle(isNear ? 3 : 2, isNear ? 0xffffff : s.accent, isNear ? 0.95 : 0.45);
@@ -1773,6 +1717,7 @@ function update(time, delta) {
   }
 
   // --- ARENA MODE ---
+  player.marker.setPosition(player.x, player.y - 68);
   if (isSlashHeld && player.attackCooldown <= 0) {
     triggerSlash(this, true);
   }
