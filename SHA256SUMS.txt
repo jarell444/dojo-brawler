@@ -1,1 +1,1 @@
-88467cb52519e9bfd0c8f821b0f4368452c988a6b19429dfbf13ba20d4a44ff4  Dojo-Brawler-v0.4.0.apk
+ca92d7fa17df054dcdd354a4caea678a909e31ac53f3f0b33ed7f25b100d7946  Dojo-Brawler-v0.5.0.apk
