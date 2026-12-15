@@ -581,7 +581,7 @@ function updateKiBar() {
   }
 }
 
-function addKi(amount) {
+function addKi(scene, amount) {
   const perkMult = activePerks.kiFlow ? (1 + 0.25 * activePerks.kiFlow) : 1;
   const upgMult = 1 + (saveData.upgrades.ki || 0) * 0.15;
   player.ki = Math.min(player.maxKi, player.ki + amount * perkMult * upgMult);
@@ -1611,7 +1611,7 @@ function triggerSlash(scene, isAutoRepeat = false) {
     player.marker.setPosition(player.x, player.y - 68);
     scene.freeze = isFinisher ? 52 : 32;
     if (isFinisher) playCue(scene, 'heavy');
-    addKi(isFinisher ? 6 : 3);
+    addKi(scene, isFinisher ? 6 : 3);
     if (!saveData.noShake) scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
   }
 }
