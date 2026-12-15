@@ -33,6 +33,16 @@ function createScenery(scene, hub, layer, rx, ry) {
     floor.lineStyle(2, 0xffd89f, .35).strokeEllipse(0, 0, radius * 2, radius);
   }
 
+  let eclipse = false;
+  scene.setEclipse = active => {
+    if (eclipse === active) return;
+    eclipse = active;
+    art.setTexture(active ? 'eclipse' : 'terrace');
+    glow.forEach(light => light.setVisible(!active));
+    scene.layoutScenery(scene.scale.width, scene.scale.height);
+    scene.cameras.main.fadeIn(330, 6, 16, 34);
+  };
+
   const dust = scene.add.graphics().setDepth(10);
   const flecks = Array.from({length: hub ? 30 : 42}, () => ({
     x: Math.random(), y: Math.random(), speed: 9 + Math.random() * 19
@@ -44,7 +54,7 @@ function createScenery(scene, hub, layer, rx, ry) {
       const phase = time * .002 + p.x * 100;
       const x = p.x * width + Math.sin(phase * .5) * 21;
       const y = (p.y * height + time * .001 * p.speed) % height;
-      dust.fillStyle(hub ? 0xffda79 : 0xffafcf, .55 + .33 * Math.sin(phase));
+      dust.fillStyle(hub ? 0xffda79 : eclipse ? 0x72ffff : 0xffafcf, .55 + .33 * Math.sin(phase));
       dust.fillRect(Math.round(x), Math.round(hub ? height - y : y),
         hub ? 2 : 2 + Math.round(3 * Math.abs(Math.cos(phase))), 2);
     }
@@ -54,7 +64,9 @@ function createScenery(scene, hub, layer, rx, ry) {
   return (w, h) => {
     const width = Math.max(w, h * 1.48);
     const left = (w - width) / 2;
-    art.setX(left).setDisplaySize(width, h);
+    // Crop the upper sky to align the eclipse railing with the arena floor.
+    const top = eclipse ? -.16 * h : 0;
+    art.setPosition(left, top).setDisplaySize(width, h - top);
     shade.setDisplaySize(w, h);
     glow.forEach((lamp, i) => lamp.setPosition(left + width * lights[i], h * (hub ? .1 : .146))
       .setDisplaySize(h * .38, h * .38));

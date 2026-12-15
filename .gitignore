@@ -1,0 +1,8 @@
+node_modules/
+android/
+*.p12
+*.keystore
+*.jks
+*.apk
+www/phaser.min.js
+www/phaser-license.txt

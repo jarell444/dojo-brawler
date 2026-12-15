@@ -19,6 +19,7 @@ const game = new Phaser.Game(config);
 
 function preload() {
   this.load.image('title', 'assets/title.png');
+  this.load.image('eclipse', 'assets/eclipse.png');
   this.load.image('quarters', 'assets/quarters.png');
   this.load.image('terrace', 'assets/terrace.png');
   // Fighters
@@ -246,6 +247,7 @@ function create() {
 
   createTouchControls(this);
   createHUD(this);
+  createMasterBar(this);
   createUnlockToast(this);
   createPerkOverlay(this);
   createMenuOverlay(this);
@@ -553,6 +555,11 @@ function updateLevelHUD() {
   const rTag = saveData.rebirths > 0 ? ` [R${saveData.rebirths}]` : '';
   lvText.setText(`LV ${saveData.level}${rTag}  ${wName}  ${saveData.xp}/${needed} XP`);
   lvText.setScale(Math.min(1, 178 / lvText.width));
+  const sprite = player.gfx.sprite;
+  if (sprite) {
+    const texture = preparePoses(sprite.scene, 'player');
+    if (sprite.texture.key !== texture) sprite.setTexture(texture, 0);
+  }
   if (gameMode === 'hub') {
     scoreText.setText(`¥ ${saveData.yen}`);
   }
@@ -813,10 +820,10 @@ function createPerkOverlay(scene) {
   for (let i = 0; i < 3; i++) {
     const cx = (i - 1) * 195;
     const card = scene.add.rectangle(cx, 15, 180, 155, 0x151326, 0.98).setStrokeStyle(3, 0xd97706).setInteractive();
-    const nameTxt = scene.add.text(cx, -32, '', {
+    const nameTxt = scene.add.text(cx, -40, '', {
       fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#fef08a', align: 'center'
     }).setOrigin(0.5);
-    const descTxt = scene.add.text(cx, 22, '', {
+    const descTxt = scene.add.text(cx, 6, '', {
       fontFamily: 'monospace', fontSize: '11px', color: '#e2e8f0', align: 'center'
     }).setOrigin(0.5);
 
@@ -835,8 +842,9 @@ function createPerkOverlay(scene) {
       }
     });
 
-    perkCards.push({ card, nameTxt, descTxt });
-    perkLayer.add([card, nameTxt, descTxt]);
+    const bond = caption(scene, cx, 58, '', 11).setWordWrapWidth(164);
+    perkCards.push({ card, nameTxt, descTxt, bond });
+    perkLayer.add([card, nameTxt, descTxt, bond]);
   }
 }
 
@@ -849,9 +857,12 @@ function openPerkChoice(scene) {
 
   scene.perkTitle.setText(pendingRestAfterPerk ? 'DOJO MASTER DEFEATED' : 'CHOOSE A DOJO SCROLL');
   scene.perkSub.setText(pendingRestAfterPerk ? 'Choose a scroll before resting' : 'Active for this run only');
-  const shuffled = Phaser.Utils.Array.Shuffle([...PERK_POOL]).slice(0, 3);
+  const shuffled = scrollChoices();
   shuffled.forEach((p, idx) => {
     const slot = perkCards[idx];
+    const offer = bondOffer(p.id);
+    slot.bond.setText(offer ? offer.name.toUpperCase() + '\n' + offer.bonus : '');
+    slot.card.setFillStyle(offer ? 0x392536 : 0x151326);
     slot.card.perkId = p.id;
     slot.card.setStrokeStyle(3, p.color);
     const owned = activePerks[p.id] ? ` (x${activePerks[p.id] + 1})` : '';
@@ -1132,6 +1143,8 @@ function layoutUI(scene) {
   const scale = Math.min(1.25, compact ? (usable - 80) / 302 : usable / 610, h / 340);
   scene.vitals.setScale(scale).setPosition(left + 9, 9);
   scene.heading.setScale(scale).setPosition(left + usable / 2 - 80 * scale, compact ? 16 + 56 * scale : 9);
+  scene.masterBar.setPosition(w / 2, compact ? 65 + 56 * scale : 10 + 54 * scale)
+    .setScale(scale * .9);
   scene.tally.setScale(scale).setPosition(w - right - 58 - 102 * scale, 9);
   pauseBtn.setPosition(w - right - 29, 9 + 16 * scale);
   pauseLbl.setPosition(pauseBtn.x, pauseBtn.y);
@@ -1173,12 +1186,13 @@ function startWave(scene, waveNum) {
   }
 
   const isBossWave = waveNum % 10 === 0;
+  scene.setEclipse(isBossWave);
   waveText.setText(isBossWave ? `WAVE ${waveNum} - BOSS` : `WAVE ${waveNum}`);
   bannerText.setText(isBossWave ? `WAVE ${waveNum}\nDOJO MASTER` : `WAVE ${waveNum}`);
   scene.tweens.add({ targets: bannerText, alpha: { from: 1, to: 0 }, duration: 1200 });
 
   waveSpawnQueue = [];
-  const totalCount = waveNum <= 10
+  const totalCount = isBossWave ? 0 : waveNum <= 10
     ? 3 + Math.ceil(waveNum * 0.8)
     : 11 + Math.ceil((waveNum - 10) * 0.95);
 
@@ -1195,7 +1209,8 @@ function startWave(scene, waveNum) {
   }
 
   if (isBossWave) {
-    waveSpawnQueue.push('boss');
+    waveSpawnQueue = ['boss'];
+    playCue(scene, 'heavy');
   }
 
   const initialBatch = Math.min(waveNum === 1 ? 2 : 3, waveSpawnQueue.length);
@@ -1215,8 +1230,8 @@ function spawnSingleEnemy(scene, type, waveNum) {
   const isShinobi = type === 'shinobi';
   const isArcher = type === 'archer';
 
-  const maxHp = isBoss ? 260 + waveNum * 20 : (isBrute ? 108 + waveNum * 10 : (isArcher ? 30 + waveNum * 4 : (isShinobi ? 34 + waveNum * 4 : 46 + waveNum * 5)));
-  const baseXp = isBoss ? 115 : (isBrute ? 30 : (isArcher ? 22 : (isShinobi ? 18 : 13)));
+  const maxHp = isBoss ? 540 + waveNum * 42 : (isBrute ? 108 + waveNum * 10 : (isArcher ? 30 + waveNum * 4 : (isShinobi ? 34 + waveNum * 4 : 46 + waveNum * 5)));
+  const baseXp = isBoss ? 255 : (isBrute ? 30 : (isArcher ? 22 : (isShinobi ? 18 : 13)));
   const waveXpMult = 1 + (waveNum - 1) * 0.15;
 
   const e = {
@@ -1234,7 +1249,9 @@ function spawnSingleEnemy(scene, type, waveNum) {
     aimTimer: 0,
     aimX: 0,
     aimY: 0,
-    aimLine: isArcher ? scene.add.graphics().setDepth(1500) : null,
+    turn: 0,
+    orbit: Phaser.Math.RND.pick([-1, 1]),
+    aimLine: type !== 'ronin' ? scene.add.graphics().setDepth(1500) : null,
     hitStun: 0,
     burnTimer: 0,
     burnTick: 0,
@@ -1242,6 +1259,10 @@ function spawnSingleEnemy(scene, type, waveNum) {
     gfx: scene.add.container(sx, sy)
   };
 
+  if (isBoss) {
+    e.attackTimer = 1150;
+    refreshMaster(scene, e);
+  }
   if (e.aimLine) worldLayer.add(e.aimLine);
 
   const spriteKey = `enemy_${type}`;
@@ -1282,12 +1303,14 @@ function damageEnemy(scene, e, baseDmg, knockback, canStagger, ignite, allowCrit
   }
 
   let isCrit = false;
-  if (allowCrit && activePerks.crit && Math.random() < Math.min(0.75, 0.18 * activePerks.crit)) {
+  const marked = hasBond('crit') && e.hp < e.maxHp * .4;
+  if (allowCrit && activePerks.crit && (marked || Math.random() < Math.min(0.75, 0.18 * activePerks.crit))) {
     finalDmg *= 1.6;
     isCrit = true;
   }
 
   e.hp -= Math.round(finalDmg);
+  if (e.type === 'boss') refreshMaster(scene, e);
   impact(scene, e, Math.round(finalDmg), isCrit);
 
   if (ignite) {
@@ -1295,7 +1318,7 @@ function damageEnemy(scene, e, baseDmg, knockback, canStagger, ignite, allowCrit
     e.burnTick = 450;
   }
 
-  if (canStagger) {
+  if (canStagger && e.type !== 'boss' && !(e.type === 'brute' && e.telegraphTimer > 0)) {
     e.hitStun = Math.max(e.hitStun, customStun);
     e.telegraphTimer = 0;
     e.aimTimer = 0;
@@ -1337,7 +1360,7 @@ function killEnemy(scene, e) {
   scoreText.setText(`KILLS: ${score}`);
 
   if (activePerks.vamp) {
-    player.hp = Math.min(player.maxHp, player.hp + 3 * activePerks.vamp);
+    player.hp = Math.min(player.maxHp, player.hp + 3 * activePerks.vamp + (hasBond('vamp') && e.burnTimer > 0 ? 5 : 0));
     updateHPBar();
   }
 }
@@ -1409,6 +1432,7 @@ function triggerDash(scene) {
     for (let i = enemies.length - 1; i >= 0; i--) {
       const e = enemies[i];
       if (Math.hypot(e.x - player.x, e.y - player.y) <= 85) {
+        if (hasBond('zap')) addKi(scene, 8);
         damageEnemy(scene, e, zapDmg, 12, true, false, false);
       }
     }
@@ -1611,6 +1635,7 @@ function triggerSlash(scene, isAutoRepeat = false) {
     player.marker.setPosition(player.x, player.y - 68);
     scene.freeze = isFinisher ? 52 : 32;
     if (isFinisher) playCue(scene, 'heavy');
+    if (isFinisher && hasBond('spin')) player.dashCooldown = 0;
     addKi(scene, isFinisher ? 6 : 3);
     if (!saveData.noShake) scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
   }
@@ -1652,7 +1677,7 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
   if (!saveData.noShake) scene.cameras.main.shake(140, 0.014);
 
   if (meleeAttacker && activePerks.thorns && enemies.includes(meleeAttacker)) {
-    damageEnemy(scene, meleeAttacker, 20 * activePerks.thorns, 0, false, false, false);
+    damageEnemy(scene, meleeAttacker, (hasBond('iron') ? 40 : 20) * activePerks.thorns, 0, false, false, false);
   }
 
   if (player.hp <= 0) {
@@ -1778,6 +1803,8 @@ function update(time, delta) {
     }
   } else if (enemies.length === 0 && !waveClearPending) {
     waveClearPending = true;
+    for (const shot of projectiles) shot.gfx.destroy();
+    projectiles.length = 0;
     const clearedWave = wave;
     wave++;
 
@@ -1792,7 +1819,7 @@ function update(time, delta) {
       pendingRestAfterPerk = true;
       pendingRestWaveNum = clearedWave;
       this.time.delayedCall(450, () => openPerkChoice(this));
-    } else if (clearedWave % 5 === 0) {
+    } else if (clearedWave % 3 === 0) {
       player.hp = Math.min(player.maxHp, player.hp + 15);
       updateHPBar();
       this.time.delayedCall(420, () => openPerkChoice(this));
@@ -1894,7 +1921,12 @@ function update(time, delta) {
       continue;
     }
 
-    // MELEE ENEMY AI
+    if (e.type !== 'ronin') {
+      updateSpecial(this, e, time, delta, scaleMag);
+      continue;
+    }
+
+    // Ronin close in for short, interruptible strikes.
     let sepX = 0, sepY = 0;
     for (let j = 0; j < enemies.length; j++) {
       if (i === j) continue;
@@ -1935,12 +1967,12 @@ function update(time, delta) {
         if (Math.hypot(player.x - e.x, player.y - e.y) < 74) {
           hurtPlayer(this, e.dmg, e);
         }
-        e.attackTimer = e.type === 'shinobi' ? 400 : 580;
+        e.attackTimer = 580;
       }
     } else if (dist <= 78) {
       e.attackTimer -= delta;
       if (e.attackTimer <= 0) {
-        e.telegraphTimer = e.type === 'shinobi' ? 215 : 270;
+        e.telegraphTimer = 270;
       }
     }
 

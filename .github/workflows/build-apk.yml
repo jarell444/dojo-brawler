@@ -12,38 +12,36 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: '20'
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Install dependencies
-        run: npm install
+        run: npm ci
 
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Lock landscape and fullscreen
-        run: |
-          cp native/MainActivity.java android/app/src/main/java/com/jarell/dojobrawler/MainActivity.java
-          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
+      - name: Configure version, offline assets and Android window
+        run: node native/prepare.cjs
 
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Build Debug APK
+      - name: Build test and release APKs
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug
+          ./gradlew assembleDebug assembleRelease
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -51,3 +49,37 @@ jobs:
           name: dojo-brawler-apk
           if-no-files-found: error
           path: android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload unsigned release for signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: dojo-release
+          if-no-files-found: error
+          path: android/app/build/outputs/apk/release/app-release-unsigned.apk
+
+      - name: Sign a manually requested release when signing is configured
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          STORE: ${{ secrets.DOJO_STORE_BASE64 }}
+          DOJO_PASSWORD: ${{ secrets.DOJO_PASSWORD }}
+        run: |
+          if [ -z "$STORE" ]; then
+            echo "Signing is managed outside Actions."
+            exit 0
+          fi
+          umask 077
+          trap 'rm -f "$RUNNER_TEMP/dojo.p12"' EXIT
+          printf '%s' "$STORE" | base64 -d > "$RUNNER_TEMP/dojo.p12"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          name="Dojo-Brawler-v$(node -p 'require("./package.json").version').apk"
+          "$signer" sign --ks "$RUNNER_TEMP/dojo.p12" --ks-key-alias dojo --ks-pass env:DOJO_PASSWORD \
+            --out "$name" android/app/build/outputs/apk/release/app-release-unsigned.apk
+          "$signer" verify --print-certs "$name"
+
+      - name: Upload signed APK
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-dojo
+          if-no-files-found: ignore
+          path: Dojo-Brawler-v*.apk

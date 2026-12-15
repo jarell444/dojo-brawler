@@ -9,7 +9,7 @@ const poses = [
 ];
 
 function preparePoses(scene, key) {
-  const name = key + '_poses';
+  const name = key + '_poses' + (key === 'player' ? saveData.weapon : '');
   if (scene.textures.exists(name)) return name;
   const src = scene.textures.get(key).getSourceImage();
   const size = 96;
@@ -50,8 +50,7 @@ function preparePoses(scene, key) {
     if (hero) {
       ctx.translate(28, 50);
       ctx.rotate(blade * Math.PI / 180);
-      ctx.drawImage(src, 30, 50, 34, 6, 2, 0, 34, 6);
-      ctx.drawImage(src, 44, 46, 20, 4, 16, -4, 20, 4);
+      drawEquipped(ctx, src, saveData.weapon);
     }
     ctx.restore();
     atlas.add(i, 0, i * size, 0, size, size);
@@ -191,4 +190,46 @@ function footfall(scene, unit, time) {
   unit.nextStep = time + 192;
   const dust = scene.add.ellipse(unit.x, unit.y + 21, 14, 5, 0xffdbad, .4);
   fadeFx(scene, dust, 200, { scale: 2, y: dust.y - 8 });
+}
+
+// Pixel-scale silhouettes drawn relative to the hand in each cached pose.
+function drawEquipped(ctx, src, key) {
+  const accent = '#' + WEAPONS[key].color.toString(16).padStart(6, '0');
+  const block = (x, y, w, h, color) => {
+    ctx.fillStyle = color;
+    ctx.fillRect(x, y, w, h);
+  };
+  const ink = '#140f23', edge = '#fff6d2';
+  if (['katana', 'wakizashi', 'odachi'].includes(key)) {
+    const scale = key === 'odachi' ? 1.32 : key === 'wakizashi' ? .63 : 1;
+    ctx.scale(scale, scale);
+    ctx.drawImage(src, 30, 50, 34, 6, 2, 0, 34, 6);
+    ctx.drawImage(src, 44, 46, 20, 4, 16, -4, 20, 4);
+    if (key !== 'katana') block(5, 1, 16, 1, accent);
+    return;
+  }
+  block(-5, -2, 37, 5, ink);
+  block(-5, -1, 37, 2, '#bd733d');
+  if (key === 'kanabo') {
+    block(9, -6, 22, 12, ink);
+    block(10, -5, 20, 9, '#573047');
+    for (let i = 12; i < 31; i += 5) {
+      block(i, -7, 2, 14, accent);
+      block(i, -3, 2, 2, edge);
+    }
+  } else if (key === 'kusarigama') {
+    block(12, -14, 4, 15, ink);
+    block(13, -13, 2, 14, accent);
+    block(1, -16, 16, 5, ink);
+    block(2, -15, 13, 2, edge);
+    for (let i = 0; i < 7; i++) block(17 + i * 2, 2 + i, 2, 2, accent);
+    block(29, 7, 5, 5, ink);
+    block(30, 8, 3, 3, accent);
+  } else {
+    block(-16, -1, 16, 3, '#c57c4d');
+    block(23, -4, 16, 7, ink);
+    block(24, -3, 14, 3, accent);
+    block(25, 0, 13, 2, edge);
+    block(38, -4, 4, 3, edge);
+  }
 }

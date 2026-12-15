@@ -65,6 +65,8 @@ function opening(scene) {
   layer.add([art, logo]);
   wordmark(scene, logo, 'DOJO', -126, 10, 0xffd88c, 0xfff5d0);
   wordmark(scene, logo, 'BRAWLER', -43, 7, 0xff5530, 0xff9e48);
+  const version = document.querySelector('meta[name=version]')?.content;
+  if (version) logo.add(caption(scene, 0, 154, 'v' + version, 10));
   const rule = scene.add.graphics();
   rule.fillStyle(0xffc15f).fillRect(-109, 30, 95, 2).fillRect(14, 30, 95, 2);
   logo.add([rule, scene.add.rectangle(0, 31, 9, 9, 0xffbf63).setAngle(45)]);
@@ -168,12 +170,15 @@ function createSettings(scene) {
     label.setText(saveData.noShake ? 'SHAKE OFF' : 'SHAKE ON');
     writeSave();
   });
-  panel.add(caption(scene, 0, -34, 'PLAYTEST OPTIONS', 12, '#c1acc9'));
+  const testing = !document.querySelector('meta[name=version]');
+  panel.add(caption(scene, 0, -34, testing ? 'PLAYTEST OPTIONS' : 'PROGRESS', 12, '#c1acc9'));
+  unlockAllBtn.setVisible(testing);
+  unlockAllLbl.setVisible(testing);
   unlockAllBtn.setPosition(0, 1).setSize(196, 32);
   unlockAllBtn.input.hitArea.setTo(0, 0, 196, 32);
   unlockAllLbl.setPosition(0, 1).setFontSize(12);
-  resetSaveBtn.setY(58);
-  resetSaveLbl.setY(58);
+  resetSaveBtn.setY(testing ? 58 : 12);
+  resetSaveLbl.setY(testing ? 58 : 12);
   panel.add([unlockAllBtn, unlockAllLbl, resetSaveBtn, resetSaveLbl]);
   command(scene, panel, 0, 122, 194, 'BACK', () => {
     resetConfirmButtonVisual();
