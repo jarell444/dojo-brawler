@@ -1,0 +1,25 @@
+name: Attach verified Android prerelease
+on:
+  push:
+    branches: [android-downloads]
+permissions:
+  contents: write
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Verify package and attach to draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check SHA256SUMS.txt
+          apk=$(awk '{print $2}' SHA256SUMS.txt)
+          tag=${apk#Dojo-Brawler-}
+          tag=${tag%.apk}
+          test "$(gh release view "$tag" --json isDraft --jq '.isDraft')" = true
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk" | grep -F 'certificate SHA-256 digest: 1dcf39230de89f51521cbcf74590d74d6c47d1f021722102eb34492f0cbbb425'
+          gh release upload "$tag" "$apk" SHA256SUMS.txt
