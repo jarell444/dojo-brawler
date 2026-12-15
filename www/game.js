@@ -18,6 +18,7 @@ const config = {
 const game = new Phaser.Game(config);
 
 function preload() {
+  this.load.image('title', 'assets/title.png');
   this.load.image('quarters', 'assets/quarters.png');
   this.load.image('terrace', 'assets/terrace.png');
   // Fighters
@@ -250,6 +251,7 @@ function create() {
   createMenuOverlay(this);
   createAboutOverlay(this);
   createHubModalOverlay(this);
+  createPresentation(this);
   layoutUI(this);
 
   if (gameMode === 'hub') {
@@ -481,7 +483,7 @@ function createTouchControls(scene) {
   if (pauseBtn.isSprite) pauseLbl.setVisible(false);
 
   pauseBtn.on('pointerdown', () => {
-    if (!isGameOver && !perkLayer.visible && !hubModalLayer.visible) {
+    if (!isPaused && !isGameOver && !waveClearPending) {
       openMenu(scene, 'PAUSED', 'pause');
     }
   });
@@ -583,6 +585,11 @@ function addKi(amount) {
   const perkMult = activePerks.kiFlow ? (1 + 0.25 * activePerks.kiFlow) : 1;
   const upgMult = 1 + (saveData.upgrades.ki || 0) * 0.15;
   player.ki = Math.min(player.maxKi, player.ki + amount * perkMult * upgMult);
+  if (player.ki >= player.maxKi && !saveData.kiTip && gameMode === 'arena') {
+    saveData.kiTip = true;
+    setLesson(scene, 5);
+    writeSave();
+  }
   updateKiBar();
 }
 
@@ -593,12 +600,12 @@ function createHubModalOverlay(scene) {
   hubModalLayer = scene.add.container(0, 0).setDepth(3050).setVisible(false);
 
   const bg = scene.add.rectangle(0, 0, 2000, 2000, 0x000000, 0.76).setInteractive();
-  const panel = scene.add.rectangle(0, 0, 560, 340, 0x1e1815, 0.98).setStrokeStyle(3, 0xd97706);
+  const panel = scene.add.rectangle(0, 0, 560, 340, 0x151326, 0.98).setStrokeStyle(3, 0xd97706);
   hubModalTitle = scene.add.text(0, -142, '', { fontFamily: 'monospace', fontSize: '21px', fontStyle: 'bold', color: '#fde047' }).setOrigin(0.5);
   hubModalSub = scene.add.text(0, -114, '', { fontFamily: 'monospace', fontSize: '13px', color: '#cbd5e1' }).setOrigin(0.5);
   hubModalContent = scene.add.container(0, 0);
 
-  const closeBtn = scene.add.rectangle(0, 134, 180, 36, 0x475569).setStrokeStyle(2, 0xcbd5e1).setInteractive();
+  const closeBtn = scene.add.rectangle(0, 134, 180, 36, 0x29263e).setStrokeStyle(2, 0xb98453).setInteractive();
   const closeLbl = scene.add.text(0, 134, 'CLOSE', { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
   closeBtn.on('pointerdown', () => {
     isPaused = false;
@@ -625,7 +632,7 @@ function interactWithStation(scene, stationId) {
   else if (stationId === 'weapons') renderWeaponRackModal(scene);
   else if (stationId === 'workbench') renderWorkbenchModal(scene);
 
-  hubModalLayer.setVisible(true);
+  reveal(scene, hubModalLayer);
 }
 
 function renderWardrobeModal(scene) {
@@ -799,11 +806,13 @@ function createPerkOverlay(scene) {
   }).setOrigin(0.5);
 
   perkLayer.add([bg, title, sub]);
+  scene.perkTitle = title;
+  scene.perkSub = sub;
 
   perkCards = [];
   for (let i = 0; i < 3; i++) {
     const cx = (i - 1) * 195;
-    const card = scene.add.rectangle(cx, 15, 180, 155, 0x1e1815, 0.96).setStrokeStyle(3, 0xd97706).setInteractive();
+    const card = scene.add.rectangle(cx, 15, 180, 155, 0x151326, 0.98).setStrokeStyle(3, 0xd97706).setInteractive();
     const nameTxt = scene.add.text(cx, -32, '', {
       fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#fef08a', align: 'center'
     }).setOrigin(0.5);
@@ -819,7 +828,7 @@ function createPerkOverlay(scene) {
       if (pendingRestAfterPerk) {
         pendingRestAfterPerk = false;
         const yenEarned = (pendingRestWaveNum / 10) * 50;
-        openMenu(scene, `DOJO REST - WAVE ${pendingRestWaveNum} (+¥${yenEarned})`, 'rest');
+        openMenu(scene, `WAVE ${pendingRestWaveNum} CLEARED   +¥${yenEarned}`, 'rest');
       } else {
         isPaused = false;
         startWave(scene, wave);
@@ -838,6 +847,8 @@ function openPerkChoice(scene) {
   joyVector = { x: 0, y: 0 };
   joyThumb.setPosition(joyOrigin.x, joyOrigin.y);
 
+  scene.perkTitle.setText(pendingRestAfterPerk ? 'DOJO MASTER DEFEATED' : 'CHOOSE A DOJO SCROLL');
+  scene.perkSub.setText(pendingRestAfterPerk ? 'Choose a scroll before resting' : 'Active for this run only');
   const shuffled = Phaser.Utils.Array.Shuffle([...PERK_POOL]).slice(0, 3);
   shuffled.forEach((p, idx) => {
     const slot = perkCards[idx];
@@ -845,10 +856,12 @@ function openPerkChoice(scene) {
     slot.card.setStrokeStyle(3, p.color);
     const owned = activePerks[p.id] ? ` (x${activePerks[p.id] + 1})` : '';
     slot.nameTxt.setText(p.name + owned);
-    slot.descTxt.setText(p.desc);
+    slot.nameTxt.setScale(Math.min(1, 168 / slot.nameTxt.width));
+    slot.descTxt.setWordWrapWidth(160).setText(p.desc);
   });
 
-  perkLayer.setVisible(true);
+  if (pendingRestAfterPerk) playCue(scene, 'ultimate');
+  reveal(scene, perkLayer);
 }
 
 // --- PAUSE, REST & GAME OVER MENU ---
@@ -862,7 +875,7 @@ function createMenuOverlay(scene) {
   menuLayer = scene.add.container(0, 0).setDepth(3000).setVisible(false);
 
   menuBg = scene.add.rectangle(0, 0, 2000, 2000, 0x000000, 0.72).setInteractive();
-  menuPanel = scene.add.rectangle(0, 0, 548, 355, 0x1e1815, 0.96).setStrokeStyle(3, 0xd97706);
+  menuPanel = scene.add.rectangle(0, 0, 548, 355, 0x151326, 0.98).setStrokeStyle(3, 0xd97706);
   menuTitle = scene.add.text(0, -152, 'PAUSED', { fontFamily: 'monospace', fontSize: '20px', fontStyle: 'bold', color: '#fde047' }).setOrigin(0.5);
   menuStats = scene.add.text(0, -122, '', { fontFamily: 'monospace', fontSize: '12px', color: '#e2e8f0' }).setOrigin(0.5);
 
@@ -877,25 +890,19 @@ function createMenuOverlay(scene) {
     refreshDevUnlockButton();
   });
 
-  const audioButton = scene.add.text(132, -152, saveData.muted ? 'SFX OFF' : 'SFX ON', {
-    fontFamily: 'monospace', fontSize: '12px', color: '#ffdc99', backgroundColor: '#392939',
-    padding: { x: 10, y: 6 }
-  }).setOrigin(.5).setInteractive();
-  audioButton.on('pointerdown', () => {
-    saveData.muted = !saveData.muted;
-    audioButton.setText(saveData.muted ? 'SFX OFF' : 'SFX ON');
-    writeSave();
-    playCue(scene, 'spark');
-  });
-
-  aboutBtn = scene.add.rectangle(230, -152, 62, 24, 0x292524).setStrokeStyle(1, 0xa8a29e).setInteractive();
-  aboutLbl = scene.add.text(230, -152, 'ABOUT', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#e2e8f0' }).setOrigin(0.5);
+  aboutBtn = scene.add.rectangle(108, 134, 200, 36, 0x212038).setStrokeStyle(2, 0xa77851).setInteractive();
+  aboutLbl = scene.add.text(108, 134, 'ABOUT', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffdc9a' }).setOrigin(0.5);
   aboutBtn.on('pointerdown', () => {
     menuLayer.setVisible(false);
     aboutLayer.setVisible(true);
   });
 
-  menuLayer.add([menuBg, menuPanel, menuTitle, menuStats, unlockAllBtn, unlockAllLbl, aboutBtn, aboutLbl, audioButton]);
+  menuLayer.add([menuBg, menuPanel, menuTitle, menuStats, aboutBtn, aboutLbl]);
+  frame(scene, menuLayer, 548, 355);
+  command(scene, menuLayer, -108, 134, 200, 'SETTINGS', () => {
+    menuLayer.setVisible(false);
+    reveal(scene, scene.options);
+  });
 
   const keys = Object.keys(WEAPONS);
   weaponBtns = [];
@@ -935,10 +942,10 @@ function createMenuOverlay(scene) {
     }
   });
 
-  resumeBtn = scene.add.rectangle(-108, 84, 200, 36, 0x16a34a).setStrokeStyle(2, 0x86efac).setInteractive();
+  resumeBtn = scene.add.rectangle(-108, 84, 200, 36, 0xb53625).setStrokeStyle(2, 0xffcb70).setInteractive();
   resumeLbl = scene.add.text(-108, 84, 'RESUME', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
 
-  hubBtn = scene.add.rectangle(108, 84, 200, 36, 0x475569).setStrokeStyle(2, 0xcbd5e1).setInteractive();
+  hubBtn = scene.add.rectangle(108, 84, 200, 36, 0x29263e).setStrokeStyle(2, 0xb98453).setInteractive();
   hubLbl = scene.add.text(108, 84, 'DOJO QUARTERS', { fontFamily: 'monospace', fontSize: '14px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
 
   resetSaveBtn = scene.add.rectangle(0, 134, 415, 32, 0x450a0a).setStrokeStyle(2, 0xef4444).setInteractive();
@@ -970,7 +977,8 @@ function createMenuOverlay(scene) {
     }
   });
 
-  menuLayer.add([rebirthBtn, rebirthLbl, resumeBtn, resumeLbl, hubBtn, hubLbl, resetSaveBtn, resetSaveLbl]);
+  menuLayer.add([rebirthBtn, rebirthLbl, resumeBtn, resumeLbl, hubBtn, hubLbl]);
+  createSettings(scene);
 }
 
 function refreshDevUnlockButton() {
@@ -1002,9 +1010,9 @@ function createAboutOverlay(scene) {
   aboutLayer = scene.add.container(0, 0).setDepth(3100).setVisible(false);
 
   const bg = scene.add.rectangle(0, 0, 2000, 2000, 0x000000, 0.78).setInteractive();
-  const panel = scene.add.rectangle(0, 0, 400, 255, 0x1e1815, 0.98).setStrokeStyle(3, 0xd97706);
+  const panel = scene.add.rectangle(0, 0, 400, 255, 0x151326, 0.98).setStrokeStyle(3, 0xd97706);
   const title = scene.add.text(0, -95, 'ABOUT', { fontFamily: 'monospace', fontSize: '22px', fontStyle: 'bold', color: '#fde047' }).setOrigin(0.5);
-  const subtitle = scene.add.text(0, -64, 'Dojo Brawler  •  Prototype', { fontFamily: 'monospace', fontSize: '13px', color: '#cbd5e1' }).setOrigin(0.5);
+  const subtitle = scene.add.text(0, -64, 'Dojo Brawler  •  jarell444', { fontFamily: 'monospace', fontSize: '13px', color: '#cbd5e1' }).setOrigin(0.5);
 
   const ghBtn = scene.add.rectangle(0, -15, 310, 40, 0x1f2937).setStrokeStyle(2, 0x94a3b8).setInteractive();
   const ghLbl = scene.add.text(0, -15, 'GitHub: github.com/jarell444', { fontFamily: 'monospace', fontSize: '13px', fontStyle: 'bold', color: '#93c5fd' }).setOrigin(0.5);
@@ -1022,7 +1030,7 @@ function createAboutOverlay(scene) {
     scene.time.delayedCall(1200, () => dcLbl.setText('Discord: nobweb  (Tap to copy)'));
   });
 
-  const backBtn = scene.add.rectangle(0, 94, 150, 36, 0x475569).setStrokeStyle(2, 0xcbd5e1).setInteractive();
+  const backBtn = scene.add.rectangle(0, 94, 150, 36, 0x29263e).setStrokeStyle(2, 0xb98453).setInteractive();
   const backLbl = scene.add.text(0, 94, 'BACK', { fontFamily: 'monospace', fontSize: '15px', fontStyle: 'bold', color: '#ffffff' }).setOrigin(0.5);
   backBtn.on('pointerdown', () => {
     aboutLayer.setVisible(false);
@@ -1069,19 +1077,20 @@ function openMenu(scene, title, mode) {
   refreshDevUnlockButton();
   refreshRebirthButton();
   menuTitle.setText(title);
+  menuTitle.setScale(Math.min(1, 495 / menuTitle.width));
 
   const needed = xpForNextLevel(saveData.level);
 
   if (mode === 'gameover') {
     menuTitle.setColor('#ef4444');
     menuPanel.setStrokeStyle(3, 0xef4444);
-    menuStats.setText(`WAVE ${wave}  |  KILLS: ${score}  |  ¥${saveData.yen}  |  LV ${saveData.level}`);
+    menuStats.setText(`WAVE ${wave}   •   ${score} KILLS   •   BEST W${saveData.highWave}   •   LV ${saveData.level}`);
     resumeBtn.setPosition(-108, 84).setSize(200, 36);
     resumeLbl.setPosition(-108, 84).setText('TRY AGAIN');
     hubBtn.setVisible(true);
     hubLbl.setVisible(true);
   } else {
-    menuTitle.setColor('#fde047');
+    menuTitle.setColor(mode === 'rest' ? '#ffdc81' : '#ffe5b5');
     menuPanel.setStrokeStyle(3, 0xd97706);
     menuStats.setText(`LV ${saveData.level} (${saveData.xp}/${needed} XP)  |  ¥${saveData.yen}  |  BEST: W${saveData.highWave}`);
     resumeBtn.setPosition(gameMode === 'hub' ? 0 : -108, 84).setSize(gameMode === 'hub' ? 415 : 200, 36);
@@ -1090,8 +1099,10 @@ function openMenu(scene, title, mode) {
     hubLbl.setVisible(gameMode !== 'hub');
   }
 
+  menuStats.setScale(Math.min(1, 495 / menuStats.width));
+  resumeBtn.input.hitArea.setTo(0, 0, resumeBtn.width, resumeBtn.height);
   refreshWeaponButtons();
-  menuLayer.setVisible(true);
+  reveal(scene, menuLayer);
 }
 
 function closeMenu(scene) {
@@ -1109,6 +1120,8 @@ function layoutUI(scene) {
   const h = scene.scale.height;
 
   scene.layoutScenery(w, h);
+  scene.layoutOpening?.(w, h);
+  scene.tip.setPosition(w / 2, w < 560 ? 131 : h * .245).setScale(Math.min(w / 480, h / 360, 1.6));
   const css = getComputedStyle(document.getElementById('game-container'));
   const left = parseFloat(css.getPropertyValue('--left')) || 0;
   const right = parseFloat(css.getPropertyValue('--right')) || 0;
@@ -1125,8 +1138,8 @@ function layoutUI(scene) {
   bannerText.setPosition(w / 2, h * 0.4);
   unlockToast.setPosition(w / 2, 84);
 
-  for (const overlay of [menuLayer, aboutLayer, perkLayer, hubModalLayer]) {
-    overlay.setPosition(w / 2, h / 2).setScale(Math.min(1, w / 590, h / 370));
+  for (const overlay of [menuLayer, aboutLayer, perkLayer, hubModalLayer, scene.options]) {
+    overlay.setPosition(left + usable / 2, h / 2).setScale(Math.min(usable / 590, h / 378));
   }
 
   const gap = Math.min(1, usable / (w > h ? 735 : 480), h / 350);
@@ -1377,6 +1390,7 @@ function awardXP(scene, baseAmount, x, y) {
 
 function triggerDash(scene) {
   if (isGameOver || isPaused || player.dashCooldown > 0) return;
+  if (lesson === 1) setLesson(scene, 2);
   playCue(scene, 'dash');
   const length = Math.hypot(joyVector.x, joyVector.y);
   player.dashX = length ? joyVector.x / length : player.facingX;
@@ -1405,6 +1419,7 @@ function triggerUltimate(scene) {
   if (gameMode !== 'arena' || isGameOver || isPaused || player.ki < player.maxKi) return;
 
   player.ki = 0;
+  if (lesson === 5) setLesson(scene, -1);
   updateKiBar();
   player.invulnTimer = 650;
   swing(player, 340);
@@ -1416,7 +1431,7 @@ function triggerUltimate(scene) {
 
   bannerText.setText(wpn.ultName.toUpperCase() + '!');
   scene.tweens.add({ targets: bannerText, alpha: { from: 1, to: 0 }, duration: 900 });
-  scene.cameras.main.shake(220, 0.015);
+  if (!saveData.noShake) scene.cameras.main.shake(220, 0.015);
 
   if (wKey === 'katana') {
     const startX = player.x, startY = player.y;
@@ -1482,7 +1497,7 @@ function triggerUltimate(scene) {
         const spinRing = scene.add.circle(player.x, player.y - 6, 130, 0xef4444, 0.35).setStrokeStyle(6, 0xfca5a5).setDepth(2200);
         worldLayer.add(spinRing);
         scene.tweens.add({ targets: spinRing, alpha: 0, scale: 1.3, duration: 240, onComplete: () => spinRing.destroy() });
-        scene.cameras.main.shake(90, 0.01);
+        if (!saveData.noShake) scene.cameras.main.shake(90, 0.01);
 
         for (let i = enemies.length - 1; i >= 0; i--) {
           const e = enemies[i];
@@ -1539,6 +1554,8 @@ function triggerSlash(scene, isAutoRepeat = false) {
     }
   }
 
+  if (lesson === 2) setLesson(scene, 3);
+  if (lesson === 4) setLesson(scene, -1);
   player.comboStep = (player.comboStep % 3) + 1;
   const isFinisher = player.comboStep === 3;
   const hasteMult = activePerks.haste ? Math.pow(0.92, activePerks.haste) : 1;
@@ -1595,7 +1612,7 @@ function triggerSlash(scene, isAutoRepeat = false) {
     scene.freeze = isFinisher ? 52 : 32;
     if (isFinisher) playCue(scene, 'heavy');
     addKi(isFinisher ? 6 : 3);
-    scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
+    if (!saveData.noShake) scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
   }
 }
 
@@ -1632,7 +1649,7 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
   });
 
   updateHPBar();
-  scene.cameras.main.shake(140, 0.014);
+  if (!saveData.noShake) scene.cameras.main.shake(140, 0.014);
 
   if (meleeAttacker && activePerks.thorns && enemies.includes(meleeAttacker)) {
     damageEnemy(scene, meleeAttacker, 20 * activePerks.thorns, 0, false, false, false);
@@ -1658,9 +1675,10 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
     }
 
     isGameOver = true;
+    if (lesson >= 0) setLesson(scene, -1);
     isSlashHeld = false;
     player.gfx.setAlpha(0.35);
-    scene.time.delayedCall(420, () => openMenu(scene, 'YOU DIED', 'gameover'));
+    scene.time.delayedCall(420, () => openMenu(scene, 'RUN ENDED', 'gameover'));
   }
 }
 
@@ -1682,6 +1700,7 @@ function update(time, delta) {
   const moveY = dash ? player.dashY : joyVector.y;
   const isMoving = moveX !== 0 || moveY !== 0;
   if (isMoving) {
+    if (lesson === 0) setLesson(this, 1);
     const len = Math.hypot(moveX, moveY);
     player.facingX = moveX / len;
     player.facingY = moveY / len;
@@ -1721,6 +1740,9 @@ function update(time, delta) {
       s.ring.setStrokeStyle(isNear ? 3 : 2, isNear ? 0xffffff : s.accent, isNear ? 0.95 : 0.45);
     }
 
+    if (lesson === 2) {
+      this.tipLabel.setText(nearestStation ? 'Step away, then tap the sword.' : lessons[2]);
+    }
     if (nearestStation) {
       const isGate = nearestStation.id === 'gate';
       if (slashBtn.isSprite) {
