@@ -7,7 +7,7 @@ const config = {
   pixelArt: true,
   scale: {
     mode: Phaser.Scale.RESIZE,
-    autoCenter: Phaser.Scale.CENTER_BOTH
+    autoCenter: Phaser.Scale.NO_CENTER
   },
   input: {
     activePointers: 3
@@ -177,6 +177,7 @@ let currentBoundsRX = 420;
 let currentBoundsRY = 210;
 
 function create() {
+  this.freeze = 0;
   gameMode = nextSceneMode;
   joyPointerId = null;
   joyVector = { x: 0, y: 0 };
@@ -224,7 +225,7 @@ function create() {
     maxKi: 100,
     speed: 315,
     facingX: 1,
-    facingY: 0.5,
+    facingY: 0,
     comboStep: 0,
     attackCooldown: 0,
     dashCooldown: 0,
@@ -310,7 +311,7 @@ function buildFighterVisuals(scene, container, spriteKey, robeColor, accentColor
   container.add(shadow);
 
   if (hasTex(scene, spriteKey)) {
-    const sprite = scene.add.image(0, -10, spriteKey).setOrigin(0.5, 0.5).setScale(gameMode === 'hub' ? 1.16 : 1.36);
+    const sprite = scene.add.image(0, -10, preparePoses(scene, spriteKey), 0).setOrigin(0.5, 0.5).setScale(gameMode === 'hub' ? 1.16 : 1.36);
     container.add(sprite);
     container.sprite = sprite;
     container.baseColor = robeColor;
@@ -876,6 +877,17 @@ function createMenuOverlay(scene) {
     refreshDevUnlockButton();
   });
 
+  const audioButton = scene.add.text(132, -152, saveData.muted ? 'SFX OFF' : 'SFX ON', {
+    fontFamily: 'monospace', fontSize: '12px', color: '#ffdc99', backgroundColor: '#392939',
+    padding: { x: 10, y: 6 }
+  }).setOrigin(.5).setInteractive();
+  audioButton.on('pointerdown', () => {
+    saveData.muted = !saveData.muted;
+    audioButton.setText(saveData.muted ? 'SFX OFF' : 'SFX ON');
+    writeSave();
+    playCue(scene, 'spark');
+  });
+
   aboutBtn = scene.add.rectangle(230, -152, 62, 24, 0x292524).setStrokeStyle(1, 0xa8a29e).setInteractive();
   aboutLbl = scene.add.text(230, -152, 'ABOUT', { fontFamily: 'monospace', fontSize: '11px', fontStyle: 'bold', color: '#e2e8f0' }).setOrigin(0.5);
   aboutBtn.on('pointerdown', () => {
@@ -883,7 +895,7 @@ function createMenuOverlay(scene) {
     aboutLayer.setVisible(true);
   });
 
-  menuLayer.add([menuBg, menuPanel, menuTitle, menuStats, unlockAllBtn, unlockAllLbl, aboutBtn, aboutLbl]);
+  menuLayer.add([menuBg, menuPanel, menuTitle, menuStats, unlockAllBtn, unlockAllLbl, aboutBtn, aboutLbl, audioButton]);
 
   const keys = Object.keys(WEAPONS);
   weaponBtns = [];
@@ -1097,14 +1109,18 @@ function layoutUI(scene) {
   const h = scene.scale.height;
 
   scene.layoutScenery(w, h);
+  const css = getComputedStyle(document.getElementById('game-container'));
+  const left = parseFloat(css.getPropertyValue('--left')) || 0;
+  const right = parseFloat(css.getPropertyValue('--right')) || 0;
+  const usable = w - left - right;
   const zoom = Math.min((w - 40) / (2 * currentBoundsRX), h * .315 / currentBoundsRY);
   worldLayer.setScale(zoom).setPosition(w / 2, h * (h > w ? .54 : .64));
-  const compact = w < 560;
-  const scale = Math.min(1.25, compact ? (w - 80) / 302 : w / 610, h / 340);
-  scene.vitals.setScale(scale).setPosition(9, 9);
-  scene.heading.setScale(scale).setPosition(w / 2 - 80 * scale, compact ? 16 + 56 * scale : 9);
-  scene.tally.setScale(scale).setPosition(w - 58 - 102 * scale, 9);
-  pauseBtn.setPosition(w - 29, 9 + 16 * scale);
+  const compact = usable < 560;
+  const scale = Math.min(1.25, compact ? (usable - 80) / 302 : usable / 610, h / 340);
+  scene.vitals.setScale(scale).setPosition(left + 9, 9);
+  scene.heading.setScale(scale).setPosition(left + usable / 2 - 80 * scale, compact ? 16 + 56 * scale : 9);
+  scene.tally.setScale(scale).setPosition(w - right - 58 - 102 * scale, 9);
+  pauseBtn.setPosition(w - right - 29, 9 + 16 * scale);
   pauseLbl.setPosition(pauseBtn.x, pauseBtn.y);
   bannerText.setPosition(w / 2, h * 0.4);
   unlockToast.setPosition(w / 2, 84);
@@ -1113,25 +1129,25 @@ function layoutUI(scene) {
     overlay.setPosition(w / 2, h / 2).setScale(Math.min(1, w / 590, h / 370));
   }
 
-  const gap = Math.min(1, w / (w > h ? 735 : 480), h / 350);
+  const gap = Math.min(1, usable / (w > h ? 735 : 480), h / 350);
   for (const button of [slashBtn, dashBtn, ultBtn]) {
     if (!button.isSprite) continue;
     button.designScale ??= button.baseScale;
     button.baseScale = button.designScale * gap;
     button.setScale(button.baseScale);
   }
-  joyOrigin = { x: Math.max(64, 78 * gap), y: h - Math.max(64, 78 * gap) };
+  joyOrigin = { x: left + Math.max(64, 78 * gap), y: h - Math.max(64, 78 * gap) };
   joyBase.setPosition(joyOrigin.x, joyOrigin.y);
   joyThumb.setPosition(joyOrigin.x, joyOrigin.y);
-  slashBtn.setPosition(w - 70 * gap, h - 70 * gap);
+  slashBtn.setPosition(w - right - 70 * gap, h - 70 * gap);
   slashLbl.setPosition(slashBtn.x, slashBtn.y);
-  if (gameMode === "hub" && w > h && w < 790) {
-    dashBtn.setPosition(w - 58 * gap, h - 168 * gap);
+  if (gameMode === "hub" && w > h && usable < 790) {
+    dashBtn.setPosition(w - right - 58 * gap, h - 168 * gap);
   } else {
-    dashBtn.setPosition(w - 170 * gap, h - 54 * gap);
+    dashBtn.setPosition(w - right - 170 * gap, h - 54 * gap);
   }
   dashLbl.setPosition(dashBtn.x, dashBtn.y);
-  ultBtn.setPosition(w - 128 * gap, h - 151 * gap);
+  ultBtn.setPosition(w - right - 128 * gap, h - 151 * gap);
   ultLbl.setPosition(ultBtn.x, ultBtn.y);
 }
 
@@ -1259,6 +1275,7 @@ function damageEnemy(scene, e, baseDmg, knockback, canStagger, ignite, allowCrit
   }
 
   e.hp -= Math.round(finalDmg);
+  impact(scene, e, Math.round(finalDmg), isCrit);
 
   if (ignite) {
     e.burnTimer = 2200;
@@ -1298,7 +1315,10 @@ function killEnemy(scene, e) {
 
   awardXP(scene, e.xpValue, e.x, e.y);
   if (e.aimLine) e.aimLine.destroy();
-  e.gfx.destroy();
+  playCue(scene, 'fall');
+  const fallen = e.gfx;
+  scene.tweens.add({ targets: fallen, angle: fallen.scaleX > 0 ? -42 : 42,
+    y: fallen.y + 12, alpha: 0, duration: 215, onComplete: () => fallen.destroy() });
   enemies.splice(idx, 1);
   score++;
   scoreText.setText(`KILLS: ${score}`);
@@ -1357,6 +1377,10 @@ function awardXP(scene, baseAmount, x, y) {
 
 function triggerDash(scene) {
   if (isGameOver || isPaused || player.dashCooldown > 0) return;
+  playCue(scene, 'dash');
+  const length = Math.hypot(joyVector.x, joyVector.y);
+  player.dashX = length ? joyVector.x / length : player.facingX;
+  player.dashY = length ? joyVector.y / length : player.facingY;
   player.dashTimer = 175;
   player.invulnTimer = 300;
   player.dashCooldown = 600;
@@ -1383,6 +1407,8 @@ function triggerUltimate(scene) {
   player.ki = 0;
   updateKiBar();
   player.invulnTimer = 650;
+  swing(player, 340);
+  playCue(scene, 'ultimate');
 
   const wKey = saveData.weapon;
   const wpn = WEAPONS[wKey];
@@ -1513,18 +1539,14 @@ function triggerSlash(scene, isAutoRepeat = false) {
     }
   }
 
-  if (player.gfx.sprite) {
-    scene.tweens.killTweensOf(player.gfx.sprite);
-    player.gfx.sprite.setAngle(14);
-    scene.tweens.add({ targets: player.gfx.sprite, angle: 0, duration: 130, ease: 'Quad.easeOut' });
-  }
-
   player.comboStep = (player.comboStep % 3) + 1;
   const isFinisher = player.comboStep === 3;
   const hasteMult = activePerks.haste ? Math.pow(0.92, activePerks.haste) : 1;
   const holdPenalty = isAutoRepeat ? 1.28 : 1;
   player.attackCooldown = (isFinisher ? wpn.cd + 100 : wpn.cd) * hasteMult * holdPenalty;
 
+  swing(player, Math.min(player.attackCooldown, isFinisher ? 270 : 180));
+  playCue(scene, 'slash');
   const lungeDist = wpn.isCircular ? 8 : (target
     ? Math.min(Math.max(0, Math.hypot(target.x - player.x, target.y - player.y) - 34), isFinisher ? 42 : 24)
     : (isFinisher ? 26 : 14));
@@ -1546,13 +1568,8 @@ function triggerSlash(scene, isAutoRepeat = false) {
   }
 
   const arcColor = isFinisher ? 0xfacc15 : wpn.color;
-  const arc = is360Swing
-    ? scene.add.circle(arcX, arcY, wpn.arcR + (isFinisher ? 14 : 4), arcColor, 0.38).setStrokeStyle(4, 0xfef08a).setDepth(player.y + 5)
-    : scene.add.arc(arcX, arcY, isFinisher ? wpn.arcR + 10 : wpn.arcR, -65, 65, false, arcColor, 0.8).setDepth(player.y + 5);
-
-  if (!is360Swing) arc.setRotation(Math.atan2(player.facingY, player.facingX));
-  worldLayer.add(arc);
-  scene.tweens.add({ targets: arc, alpha: 0, scale: 1.22, duration: 160, onComplete: () => arc.destroy() });
+  slashTrail(scene, player, arcColor, is360Swing ? wpn.reach : wpn.arcR * 1.72,
+    Math.atan2(player.facingY, player.facingX), is360Swing, isFinisher);
 
   if (gameMode !== 'arena') return;
 
@@ -1573,6 +1590,10 @@ function triggerSlash(scene, isAutoRepeat = false) {
   }
 
   if (hitAny) {
+    player.gfx.setPosition(player.x, player.y);
+    player.marker.setPosition(player.x, player.y - 68);
+    scene.freeze = isFinisher ? 52 : 32;
+    if (isFinisher) playCue(scene, 'heavy');
     addKi(isFinisher ? 6 : 3);
     scene.cameras.main.shake(isFinisher ? 95 : 40, isFinisher ? 0.008 : 0.003);
   }
@@ -1589,7 +1610,7 @@ function clampToDiamond(entity) {
 }
 
 function updateHPBar() {
-  const ratio = Math.max(0, player.hp / player.maxHp);
+  const ratio = Phaser.Math.Clamp(player.hp / player.maxHp, 0, 1);
   hpBarFill.width = 150 * ratio;
   hpBarFill.setFillStyle(ratio > 0.4 ? 0xe45142 : 0xff3030);
 }
@@ -1601,6 +1622,8 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
   const finalDmg = Math.max(1, Math.round(rawDmg * (1 - reduction)));
 
   player.hp -= finalDmg;
+  player.recoilEnd = scene.time.now + 125;
+  impact(scene, player, finalDmg, false, true);
   player.invulnTimer = 340;
   player.gfx.setAlpha(0.5);
   setFighterFlash(player.gfx, 0xef4444, false);
@@ -1643,35 +1666,38 @@ function hurtPlayer(scene, rawDmg, meleeAttacker = null) {
 
 function update(time, delta) {
   if (isGameOver || isPaused) return;
+  if (this.freeze > 0) {
+    this.freeze -= delta;
+    return;
+  }
   const dt = delta / 1000;
 
   player.attackCooldown = Math.max(0, player.attackCooldown - delta);
   player.dashCooldown = Math.max(0, player.dashCooldown - delta);
-  player.dashTimer = Math.max(0, player.dashTimer - delta);
   player.invulnTimer = Math.max(0, player.invulnTimer - delta);
   if (player.invulnTimer === 0) player.gfx.setAlpha(1);
 
-  const isMoving = joyVector.x !== 0 || joyVector.y !== 0;
+  const dash = player.dashTimer > 0;
+  const moveX = dash ? player.dashX : joyVector.x;
+  const moveY = dash ? player.dashY : joyVector.y;
+  const isMoving = moveX !== 0 || moveY !== 0;
   if (isMoving) {
-    const len = Math.hypot(joyVector.x, joyVector.y);
-    player.facingX = joyVector.x / len;
-    player.facingY = joyVector.y / len;
+    const len = Math.hypot(moveX, moveY);
+    player.facingX = moveX / len;
+    player.facingY = moveY / len;
 
     const perkSpd = activePerks.haste ? (1 + 0.1 * activePerks.haste) : 1;
     const upgSpd = 1 + (saveData.upgrades.spd || 0) * 0.05;
     const baseSpeed = player.speed * perkSpd * upgSpd;
-    const moveSpeed = player.dashTimer > 0 ? baseSpeed * 2.5 : baseSpeed;
-
-    player.x += joyVector.x * moveSpeed * dt;
-    player.y += joyVector.y * (moveSpeed * 0.65) * dt;
+    const distance = baseSpeed * (dash ? Math.min(delta, player.dashTimer) * .0025 : dt);
+    player.x += moveX * distance;
+    player.y += moveY * distance * .65;
     clampToDiamond(player);
-
     player.gfx.setScale(player.facingX < -0.1 ? -1 : 1, 1);
+    footfall(this, player, time);
   }
-
-  if (player.gfx.sprite) {
-    player.gfx.sprite.y = isMoving ? -10 - Math.abs(Math.sin(time * 0.014)) * 4 : -10;
-  }
+  animateFighter(player, isMoving, time);
+  player.dashTimer = Math.max(0, player.dashTimer - delta);
 
   player.gfx.setPosition(player.x, player.y);
   player.gfx.setDepth(player.y);
@@ -1788,6 +1814,7 @@ function update(time, delta) {
     }
 
     if (e.hitStun > 0) {
+      animateFighter(e, false, time);
       e.hitStun -= delta;
       e.gfx.setPosition(e.x, e.y);
       e.gfx.setDepth(e.y);
@@ -1815,6 +1842,8 @@ function update(time, delta) {
 
         if (e.aimTimer <= 0) {
           e.aimLine.clear();
+          swing(e, 185);
+          playCue(this, 'bow');
           fireArrow(this, e.x, e.y, e.aimX, e.aimY, e.dmg);
           e.attackTimer = 1350;
         }
@@ -1837,7 +1866,7 @@ function update(time, delta) {
         }
       }
 
-      if (e.gfx.sprite) e.gfx.sprite.y = moved ? -10 - Math.abs(Math.sin(time * 0.012 + e.bobPhase)) * 3 : -10;
+      animateFighter(e, moved, time);
       e.gfx.setPosition(e.x, e.y);
       e.gfx.setDepth(e.y);
       continue;
@@ -1866,9 +1895,7 @@ function update(time, delta) {
       moved = true;
     }
 
-    if (e.gfx.sprite) {
-      e.gfx.sprite.y = moved ? -10 - Math.abs(Math.sin(time * 0.012 + e.bobPhase)) * 3.5 : -10;
-    }
+    animateFighter(e, moved, time);
 
     if (e.telegraphTimer > 0) {
       e.telegraphTimer -= delta;
@@ -1880,6 +1907,9 @@ function update(time, delta) {
           e.y += (dy / dist) * 12;
           clampToDiamond(e);
         }
+        swing(e, 200);
+        playCue(this, 'slash');
+        slashTrail(this, e, 0xff664c, 59, Math.atan2(dy, dx), false, false);
         if (Math.hypot(player.x - e.x, player.y - e.y) < 74) {
           hurtPlayer(this, e.dmg, e);
         }

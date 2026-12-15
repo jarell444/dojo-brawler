@@ -32,8 +32,8 @@ jobs:
 
       - name: Lock landscape and fullscreen
         run: |
+          cp native/MainActivity.java android/app/src/main/java/com/jarell/dojobrawler/MainActivity.java
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
-          sed -i 's/<item name="windowNoTitle">true<\/item>/<item name="windowNoTitle">true<\/item><item name="android:windowFullscreen">true<\/item>/' android/app/src/main/res/values/styles.xml
 
       - name: Sync Capacitor
         run: npx cap sync android
